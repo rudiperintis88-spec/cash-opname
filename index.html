@@ -1156,6 +1156,7 @@ function stSigners(k,t,d){
   ];
 }
 function stSet(k,t,f,v){const id=k+'|'+t,s=Object.assign({},ST_NAMES[id]||{});s[f]=v;ST_NAMES[id]=s;try{localStorage.setItem('co_st2',JSON.stringify(ST_NAMES))}catch(e){}}
+function stClose(t){return 'Demikian Berita Acara Serah Terima '+(t==='kecil'?'Kas Kecil':'Kasir')+' ini dibuat dengan sebenarnya, untuk dipergunakan sebagaimana mestinya.'}
 function stDoc(d,t){
   const rep=d.rep,keep=r=>t==='kecil'?r.kind==='kk':(r.kind==='pen'||r.kind==='pit'||r.kind==='oth');
   const secs=[];
@@ -1180,7 +1181,7 @@ function stHtml(k){
   return '<div class="stform"><b>'+esc(b.label)+'</b>'+sg.map(g=>g.people.map((p,i)=>inp(g,p,i)).join('')).join('')+'</div>'+
    '<article class="paper"><h2>'+doc.head+'</h2><p class="sub">'+esc(doc.title)+'</p>'+baTable({sections:doc.secs},d.ba)+
    (notes?'<p class="per">'+esc(d.ba.per)+'</p><table class="notes"><thead><tr><th>No.</th><th>Note :</th></tr></thead><tbody>'+notes+'</tbody></table>':'')+
-   '<p>'+esc(d.ba.medan)+'</p><table class="sign"><tr>'+sig+'</tr><tr>'+nm+'</tr></table>'+lampiran(d,STT)+'</article>';
+   '<p class="close">'+esc(stClose(STT))+'</p><p>'+esc(d.ba.medan)+'</p><table class="sign"><tr>'+sig+'</tr><tr>'+nm+'</tr></table>'+lampiran(d,STT)+'</article>';
 }
 function stView(keys){
   const sw='<div class="stsw"><button type="button" class="tab sg" data-t="kecil" aria-selected="'+(STT==='kecil')+'">Kas Kecil</button><button type="button" class="tab sg" data-t="kasir" aria-selected="'+(STT==='kasir')+'">Kasir</button></div>';
@@ -1213,7 +1214,7 @@ async function exportStXlsx(){
       doc.secs.forEach(s=>{s.rows.forEach(x=>put([x.no,x.desc,x.c,x.d,x.f,x.g,x.h]));put(['','Total',s.total.c,s.total.d,s.total.f,s.total.g,s.total.h],true)});
       r++;ws.getCell(r,1).value=d.ba.per;ws.getCell(r,1).font={name:'Times New Roman'};r++;
       doc.notes.forEach(x=>{ws.getCell(r,1).value=x.no;ws.getCell(r,2).value=x.text;ws.getCell(r,1).font=ws.getCell(r,2).font={name:'Times New Roman'};r++});
-      r++;ws.getCell(r,1).value=d.ba.medan;ws.getCell(r,1).font={name:'Times New Roman'};r+=2;
+      r++;ws.getCell(r,1).value=stClose(STT);ws.getCell(r,1).font={name:'Times New Roman'};r++;ws.getCell(r,1).value=d.ba.medan;ws.getCell(r,1).font={name:'Times New Roman'};r+=2;
       let col=2;
       sg.forEach(g=>{const c1=ws.getCell(r,col);c1.value=g.title+' :';c1.font={name:'Times New Roman',size:9};c1.alignment={horizontal:'center',wrapText:true};if(g.people.length>1)ws.mergeCells(r,col,r,col+g.people.length-1);
         g.people.forEach((p,i)=>{if(!p.name&&i>0)return;const c=ws.getCell(r+4,col+i);c.value=p.name;c.font={bold:true,underline:true,name:'Times New Roman',size:9};c.alignment={horizontal:'center',wrapText:true};const c2=ws.getCell(r+5,col+i);c2.value=p.role;c2.font={name:'Times New Roman',size:8};c2.alignment={horizontal:'center',wrapText:true}});
@@ -1252,7 +1253,7 @@ function pdfST(doc,d,k,first){
   if(dd.notes.length){doc.text(d.ba.per||'',M,y);y+=1.5;
     doc.autoTable({startY:y,margin:{left:M,right:M},tableWidth:TW,theme:'plain',styles:{font:'times',fontSize:8.5,cellPadding:{top:.5,bottom:.5,left:1,right:1},textColor:0},head:[['No.','Note :']],headStyles:{fontStyle:'normal'},body:dd.notes.map(x=>[x.no,x.text]),columnStyles:{0:{cellWidth:12,halign:'center'},1:{cellWidth:TW-12}}});
     y=doc.lastAutoTable.finalY+4}
-  doc.setFontSize(9);doc.text(d.ba.medan||'',M,y);y+=6;
+  doc.setFontSize(9);doc.text(stClose(STT),M,y);y+=4.5;doc.text(d.ba.medan||'',M,y);y+=6;
   const units=sg.reduce((s,g)=>s+g.people.length,0),uw=(TW-12)/units;let ux=M+12;
   sg.forEach(g=>{const k2=g.people.length;doc.text(g.title+' :',ux+k2*uw/2,y,{align:'center'});
     g.people.forEach((p,i)=>{if(!p.name&&i>0)return;const cx=ux+i*uw+uw/2;doc.setFont('times','bold');doc.text(p.name||'',cx,y+22,{align:'center',maxWidth:uw-4});
