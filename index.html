@@ -313,7 +313,7 @@ const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
 function findCols(rows,r,names){ /* cari kolom berdasarkan judul kolom di baris r */
   const o={};(rows[r]||[]).forEach((v,c)=>{const n=norm(v);for(const k in names){if(o[k]==null&&names[k](n,c))o[k]=c}});return o}
 function parseKet(rows){
-  const out={expenses:[],kecil:[],besar:[],transfers:[],setoran:0};
+  const out={expenses:[],kecil:[],kasir:[],besar:[],transfers:[],setoran:0};
   const N=rows.length;
   /* --- pengeluaran: kolom dengan judul "Pengeluaran yang belum dicatat", jumlahnya di kolom berikutnya / berjudul Jumlah --- */
   let eh=-1,ec=-1;
@@ -334,7 +334,7 @@ function parseKet(rows){
     const cols=findCols(rows,h.r,{lbr:(n,c)=>c>h.c&&n==='lembar'});
     const lc=cols.lbr!=null?cols.lbr:h.c+2;
     let kind=idx===0?'kecil':'besar';
-    for(let r=h.r-1;r>=Math.max(0,h.r-3);r--){const s=norm(cell(rows,r,h.c));if(/kas besar/.test(s)){kind='besar';break}if(/kas kecil/.test(s)){kind='kecil';break}}
+    for(let r=h.r-1;r>=Math.max(0,h.r-3);r--){const s=norm(cell(rows,r,h.c));if(/saldo kas besar|\(kasir\)/.test(s)){kind='kasir';break}if(/kas besar/.test(s)){kind='besar';break}if(/kas kecil/.test(s)){kind='kecil';break}}
     for(let r=h.r+1;r<N;r++){
       const s=cell(rows,r,h.c);
       if(/total/i.test(s)||/pecahan/i.test(s))break;
@@ -385,7 +385,7 @@ function parseKet(rows){
 }
 /* ===================== PARSE SHEET BERITA ACARA ===================== */
 function parseBA(rows){
-  const o={title:'',per:'',medan:'',kk:null,pen:null,pit:null,kb:null,banks:[],notes:[],closing:'',sig:[],warn:[],top:[]};
+  const o={title:'',per:'',medan:'',kk:null,pen:null,pit:null,ksr:null,penAll:[],pitAll:[],kb:null,banks:[],notes:[],closing:'',sig:[],warn:[],top:[]};
   let grp=[];const closeGrp=()=>{if(grp.length)o.top.push(grp);grp=[]};
   let mode='top',i=0;
   /* kolom dikenali dari judul kolom: No., Description, Saldo akhir di sistem, Pengeluaran yang belum dicatat */
@@ -408,11 +408,11 @@ function parseBA(rows){
     if(mode==='notes'){ const na=cell(rows,i,nNo),nb=cell(rows,i,nTx); if(na&&nb)o.notes.push({no:na,text:nb}); continue }
     if(mode==='top'&&/^\d+$/.test(a)&&b){
       const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:parseNum(cell(rows,i,cD))||0,opn:cO>=0?parseNum(cell(rows,i,cO)):null};
-      if(/kas kecil/i.test(b)&&!o.kk)o.kk=row; else if(/penerimaan/i.test(b)&&!o.pen)o.pen=row; else if(/penitipan/i.test(b)&&!o.pit)o.pit=row;
+      if(/kas kecil/i.test(b)){row.k='kk';if(!o.kk)o.kk=row}else if(/penerimaan/i.test(b)){row.k='pen';o.penAll.push(row);if(!o.pen)o.pen=row}else if(/penitipan/i.test(b)){row.k='pit';o.pitAll.push(row);if(!o.pit)o.pit=row}else if(/saldo kas besar|\(kasir\)/i.test(b)){row.k='ksr';if(!o.ksr)o.ksr=row}
       grp.push(row);
     }
     if(mode==='bank'&&/^[a-z]$/i.test(a)&&b){
-      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:0};
+      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:0,opn:cO>=0?parseNum(cell(rows,i,cO)):null};
       if(!o.kb&&/kas besar/i.test(b))o.kb=row; else o.banks.push(row);
     }
   }
@@ -456,14 +456,16 @@ function explainSel(ket,no,h){
   return {list:ex,used,rest,text:'Total '+(h>0?'lebih ':'kurang ')+rp(a)+' ('+parts.join(', ')+')'};
 }
 function compute(ket,ba){
-  const R={warn:[...ba.warn],sections:[],notes:[],showSetoran:false};
+  const R={warn:[...ba.warn],sections:[],notes:[],showSetoran:false,multi:null};
   const sum=(arr,f)=>arr.reduce((s,x)=>s+f(x),0);
   const kecil=r2(sum(ket.kecil,x=>x.den*x.lbr)), besar=r2(sum(ket.besar,x=>x.den*x.lbr));
   const exp=r2(sum(ket.expenses,x=>x.amt));
   const setorNote=ba.notes.find(n=>/setor/i.test(n.text));
   const setAvail=r2(ket.setoran||0); /* kolom "Sudah Setor Bank" di sheet Ket */
   let setoran=0;
-  R.kecil=kecil;R.besar=besar;R.exp=exp;
+  const kasirTot=r2(sum(ket.kasir||[],x=>x.den*x.lbr));
+  const multi=ba.penAll.length>1||ba.pitAll.length>1;
+  R.kecil=kecil;R.besar=besar;R.exp=exp;R.kasir=kasirTot;R.kasirInKk=!ba.ksr&&kasirTot>0;R.hasKsr=!!ba.ksr;
   const mk=(row,opname,extra)=>{const f=r2(row.c-row.d);return Object.assign({no:row.no,desc:row.desc,c:row.c,d:row.d,f,g:r2(opname),h:r2(opname-f)},extra||{})};
   const tot=rows=>({tot:true,c:r2(sum(rows,x=>x.c)),d:r2(sum(rows,x=>x.d)),f:r2(sum(rows,x=>x.f)),g:r2(sum(rows,x=>x.g)),h:r2(sum(rows,x=>x.h))});
   // seksi 1 & 2: semua baris bernomor di bagian atas Berita Acara (1, 2, 3, ... dst), per kelompok
@@ -478,7 +480,9 @@ function compute(ket,ba){
   R.oth=[];
   groups.forEach(g=>{
     const rows=g.map(src=>{
-      if(src===ba.kk){const r=mk(Object.assign({},src,{d:exp}),kecil,{kind:'kk'});R.kk=r;return r}
+      if(src===ba.kk){const r=mk(Object.assign({},src,{d:exp}),r2(kecil+(ba.ksr?0:kasirTot)),{kind:'kk'});R.kk=r;return r}
+      if(src.k==='ksr'&&src===ba.ksr){const r=mk(src,(ket.kasir&&ket.kasir.length)?kasirTot:(src.opn!=null?src.opn:r2(src.c-src.d)),{kind:'ksr'});R.oth.push(r);return r}
+      if(multi&&(src.k==='pen'||src.k==='pit')){let o=src.opn!=null?src.opn:r2(src.c-src.d);if(src.k==='pen'&&src===ba.penAll[ba.penAll.length-1])o=r2(o+setoran);const r=mk(src,o,{kind:src.k});(R.multi=R.multi||[]).push(r);return r}
       if(src===ba.pen)return mk(src,penG,{kind:'pen'});
       if(src===ba.pit)return mk(src,pitG,{kind:'pit'});
       const r=mk(src,src.opn!=null?src.opn:r2(src.c-src.d),{kind:'oth'});R.oth.push(r);return r;
@@ -486,19 +490,21 @@ function compute(ket,ba){
     R.sections.push({rows,total:tot(rows),dec:false});
   });
   R.setoran=setoran;R.showSetoran=setoran>0;
+  /* pemeriksaan: jumlah Opname beberapa baris Penerimaan + Penitipan (tanpa setoran bank) harus sama dengan total Pecahan Kas Besar */
+  if(R.multi){const sm=r2(R.multi.reduce((s,r)=>s+r.g,0)-setoran);if(Math.abs(sm-besar)>=0.5)R.warn.push('Jumlah Opname Penerimaan Kasir + Penitipan Harian ('+rp(sm)+') berbeda '+rp(Math.abs(sm-besar))+' dari total Pecahan Kas Besar di sheet Ket ('+rp(besar)+'). Periksa kolom Opname di Berita Acara atau pecahan di Ket.')}
   {const tg=[...new Set((ket.setoranRows||[]).map(x=>x.tgl).filter(Boolean))];if(tg.length)R.setoranTgl=tg.join(', ');else{const m=setorNote&&setorNote.text.match(/\d{1,2}\/\d{1,2}\/\d{4}/);R.setoranTgl=m?m[0]:''}}
   // seksi 3
   const rows3=[];
   if(ba.kb){const r=mk(ba.kb,besar,{kind:'kb'});r.desc='Kas Besar';rows3.push(r);R.kb=r}
   const used=new Set(),assigned=[];
-  ba.banks.forEach(b=>{b._g=b.c});
+  ba.banks.forEach(b=>{b._o=b.opn!=null;b._g=b._o?b.opn:b.c}); /* Opname rekening dibaca dari kolom Opname di Berita Acara; bila kosong, dihitung saldo + transfer belum input */
   const unmatched=[];
   ket.transfers.forEach(t=>{
     const ta=acct(t.bank),tn=norm(t.bank);
     let m=null;
     if(ta)m=ba.banks.find(b=>acct(b.desc)===ta);
     if(!m)m=ba.banks.find(b=>norm(b.desc)===tn);
-    if(m){m._g=r2(m._g+t.amt);(m._t=m._t||[]).push(t)} else unmatched.push(t);
+    if(m){if(!m._o)m._g=r2(m._g+t.amt);(m._t=m._t||[]).push(t)} else unmatched.push(t);
   });
   ba.banks.forEach(b=>{const r=mk(b,b._g,{t:b._t||[],kind:'bank'});rows3.push(r)});
   R.sections.push({rows:rows3,total:tot(rows3),dec:true,heading:'Laporan Kas Besar dan Rekening Koran Bank :'});
@@ -524,6 +530,7 @@ function compute(ket,ba){
     }
     add(ba.pen?ba.pen.no:null,t);
   }
+  (R.multi||[]).forEach(r=>{if(Math.abs(r.h)>=0.5){const v=r.h,xp=explainSel(ket,r.no,v);if(xp){add(r.no,xp.text,xp.rest>=100000||xp.rest<-0.5);return}add(r.no,Math.abs(v)<1000?('Total '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))+' Pembulatan'):('Selisih '+r.desc+' '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))),Math.abs(v)>=1000)}});
   R.oth.forEach(r=>{const xp=Math.abs(r.h)>=0.5?explainSel(ket,r.no,r.h):null;if(xp){add(r.no,xp.text,xp.rest>=100000||xp.rest<-0.5);return}if(Math.abs(r.h)>=0.5)add(r.no,'Selisih '+r.desc+' '+(r.h>0?'lebih ':'kurang ')+rp(Math.abs(r.h)),Math.abs(r.h)>=1000)});
   if(R.kb&&Math.abs(R.kb.h)>=0.5){
     const v=R.kb.h,xp=explainSel(ket,R.kb.no,v); if(xp)add(R.kb.no,xp.text,xp.rest>=100000||xp.rest<-0.5); else add(R.kb.no,Math.abs(v)<1000?('Total '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))+' Pembulatan'):('Selisih kas besar '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))),Math.abs(v)>=1000);
@@ -709,8 +716,9 @@ function lampiran(d,only){
   const {ket,rep}=d;
   const den=(arr,title,sub,set,tgl)=>'<div><p class="cap">'+title+'</p><table class="mini"><thead><tr><th>Pecahan</th><th style="text-align:right">Lembar</th><th style="text-align:right">Total</th></tr></thead><tbody>'+arr.map(x=>'<tr><td>Rp '+nf0.format(x.den)+'</td><td class="n">'+(x.lbr?nf0.format(x.lbr):'-')+'</td><td class="n">'+fmt(x.den*x.lbr)+'</td></tr>').join('')+'<tr class="tot"><td colspan="2">Total</td><td class="n">'+fmt(sub)+'</td></tr>'+(set>0?'<tr><td colspan="2">Sudah setor bank'+(tgl?' '+esc(tgl):'')+'</td><td class="n">'+fmt(set)+'</td></tr><tr class="tot"><td colspan="2">Grand Total</td><td class="n">'+fmt(r2(sub+set))+'</td></tr>':'')+'</tbody></table></div>';
   const exp='<div><p class="cap">Pengeluaran yang belum dicatat</p><table class="mini"><thead><tr><th>Keterangan</th><th style="text-align:right">Jumlah</th></tr></thead><tbody>'+(ket.expenses.length?ket.expenses.map(e=>'<tr><td>'+esc(e.ket)+'</td><td class="n">'+fmt(e.amt)+'</td></tr>').join(''):'<tr><td colspan="2" class="mut">Tidak ada</td></tr>')+'<tr class="tot"><td>Total</td><td class="n">'+fmt(rep.exp)+'</td></tr></tbody></table></div>';
+  const ks=(ket.kasir&&ket.kasir.length)?den(ket.kasir,'Pecahan Saldo Kas Besar (Kasir)',rep.kasir):'';
   const tr='<div style="grid-column:1/-1"><p class="cap">Transfer belum diinput</p><table class="mini"><thead><tr><th>No</th><th>Tgl</th><th>Nama</th><th style="text-align:right">Jumlah (Rp)</th><th>Keterangan</th><th>Bank</th></tr></thead><tbody>'+(ket.transfers.length?ket.transfers.map((t,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(t.tgl)+'</td><td>'+esc(t.nama)+'</td><td class="n">'+fmt(t.amt)+'</td><td>'+esc(t.ket)+'</td><td>'+esc(t.bank)+'</td></tr>').join(''):'<tr><td colspan="6" class="mut">Tidak ada</td></tr>')+'<tr class="tot"><td colspan="3">Total</td><td class="n">'+fmt(ket.transfers.reduce((s,t)=>s+t.amt,0))+'</td><td colspan="2"></td></tr></tbody></table></div>';
-  return '<section class="lamp"><h3>Lampiran: Rincian Uang dan Transfer</h3><div class="grid">'+(only==='kasir'?'':exp)+(only==='kecil'?den(ket.kecil,'Pecahan Kas Kecil',rep.kecil):only==='kasir'?den(ket.besar,'Pecahan Kas Besar',rep.besar,rep.setoran,rep.setoranTgl):den(ket.kecil,'Pecahan Kas Kecil',rep.kecil)+den(ket.besar,'Pecahan Kas Besar',rep.besar,rep.setoran,rep.setoranTgl)+tr)+'</div></section>';
+  return '<section class="lamp"><h3>Lampiran: Rincian Uang dan Transfer</h3><div class="grid">'+(only==='kasir'?'':exp)+(only==='kecil'?den(ket.kecil,'Pecahan Kas Kecil',rep.kecil)+ks:only==='kasir'?ks+den(ket.besar,'Pecahan Kas Besar',rep.besar,rep.setoran,rep.setoranTgl):den(ket.kecil,'Pecahan Kas Kecil',rep.kecil)+ks+den(ket.besar,'Pecahan Kas Besar',rep.besar,rep.setoran,rep.setoranTgl)+tr)+'</div></section>';
 }
 function baHtml(d){
   if(!d||d.error)return '<div class="paper">Data cabang ini tidak dapat dibaca'+(d?': '+esc(d.error):'')+'.</div>';
@@ -742,7 +750,7 @@ function collectSelisih(keys){
     rep.sections.forEach(sec=>sec.rows.forEach(r=>{
       const base={label:r.no+'. '+r.desc,buku:r.f,opn:r.g,h:r.h,dec:sec.dec,kind:r.kind};
       if(Math.abs(r.h)>=0.5){
-        if(r.kind==='bank'&&r.t&&r.t.length){
+        if(r.kind==='bank'&&r.t&&r.t.length&&Math.abs(r.h-r2(r.t.reduce((s,t)=>s+t.amt,0)))<1){
           items.push(Object.assign(base,{st:'transfer',detail:r.t.map(t=>t.tgl+' · '+(t.nama&&t.nama!=='-'?t.nama:'(tanpa nama)')+' · '+rp(t.amt)),cek:'Transfer ini sudah masuk rekening tetapi belum diinput di sistem. Setelah diinput, saldo akhir di sistem berubah dan selisih hilang.'}));
         }else if(explainSel(d.ket,r.no,r.h)){
           const xp=explainSel(d.ket,r.no,r.h),ok=xp.rest<100000&&xp.rest>=-0.5;
@@ -769,8 +777,8 @@ function collectSelisih(keys){
     let total=r2(rep.sections.reduce((x,s)=>x+s.total.h,0));
     /* selisih pembulatan Penerimaan Kasir/Penitipan Harian = selisih Kas Besar (uang yang sama): dihitung sekali */
     const kbI=items.findIndex(i=>i.kind==='kb'&&i.st==='bulat');
-    if(kbI>=0){const kb=items[kbI],tw=items.find(i=>(i.kind==='pen'||i.kind==='pit')&&i.st==='bulat'&&Math.abs(i.h-kb.h)<0.5);
-      if(tw){items.splice(kbI,1);total=r2(total-kb.h);tw.cek='Selisih kecil, dicatat sebagai pembulatan. Sama dengan selisih Kas Besar, jadi dihitung sekali.'}}
+    if(kbI>=0){const kb=items[kbI],tw=items.filter(i=>(i.kind==='pen'||i.kind==='pit'||i.kind==='ksr')&&i.st==='bulat'),sm=r2(tw.reduce((s,i)=>s+i.h,0));
+      if(tw.length&&Math.abs(sm-kb.h)<0.5){items.splice(kbI,1);total=r2(total-kb.h);tw.forEach(i=>{i.cek='Selisih kecil, dicatat sebagai pembulatan. Sama dengan selisih Kas Besar, jadi dihitung sekali.'})}}
     groups.push({b,items,total});
   });
   return groups;
@@ -877,7 +885,8 @@ function rincianRefs(ket,rep,name){
   const n=ket.expenses.length,nk=ket.kecil.length;
   const tr=3+n,subK=7+n+nk,subB=11+n+nk+ket.besar.length;
   const q="'"+name+"'!";
-  return {exp:q+'B'+tr,kecil:q+'C'+subK,besar:q+'C'+subB};
+  const L=subB+(rep.setoran>0?2:0),nkas=(ket.kasir||[]).length;
+  return {exp:q+'B'+tr,kecil:q+'C'+subK,besar:q+'C'+subB,ksr:nkas?q+'C'+(L+4+nkas):null};
 }
 function buildRincian(wb,name,ket,rep){
   const ws=wb.addWorksheet(name);
@@ -900,6 +909,13 @@ function buildRincian(wb,name,ket,rep){
     const sb=ws.rowCount;
     ws.addRow(['Sudah setor bank'+(rep.setoranTgl?' '+rep.setoranTgl:''),'',rep.setoran]);
     ws.addRow(['Grand Total','',{formula:'C'+sb+'+C'+(sb+1),result:r2(rep.besar+rep.setoran)}]);
+  }
+  if((ket.kasir||[]).length){
+    ws.addRow([]);
+    ws.addRow(['PECAHAN SALDO KAS BESAR (KASIR)']);
+    ws.addRow(['Pecahan','Lembar','Total']);
+    ket.kasir.forEach(x=>ws.addRow([x.den,x.lbr,x.den*x.lbr]));
+    ws.addRow(['Total','',rep.kasir]);
   }
   return ws;
 }
@@ -937,11 +953,12 @@ function buildBA(wb,name,d,refs){
       if(set)xc(ws,'E'+r,x.kind==='kk'?0:undefined,{box:1,fmt});
       xc(ws,F+r,{formula:'C'+r+'-D'+r,result:x.f},{box:1,fmt});
       let gv;
-      if(x.kind==='kk')gv={formula:refs.kecil,result:x.g};
+      if(x.kind==='kk')gv={formula:refs.kecil+(rep.kasirInKk&&refs.ksr?'+'+refs.ksr:''),result:x.g};
+      else if(x.kind==='ksr'&&refs.ksr)gv={formula:refs.ksr,result:x.g};
       else if(x.kind==='kb')gv={formula:refs.besar,result:x.g};
-      else if(x.kind==='pen'){const pit=sec.rows.findIndex(z=>z.kind==='pit');const pr=pit>=0?first+pit:null;
+      else if(x.kind==='pen'&&!rep.multi){const pit=sec.rows.findIndex(z=>z.kind==='pit');const pr=pit>=0?first+pit:null;
         gv={formula:refs.besar+(pr?'-'+G+pr:'')+(rep.setoran?'+'+rep.setoran:''),result:x.g};}
-      else if(x.kind==='bank'&&x.t&&x.t.length){const tsum=x.t.reduce((s,t)=>s+t.amt,0);gv={formula:F+r+'+'+tsum,result:x.g};}
+      else if(x.kind==='bank'&&x.t&&x.t.length&&Math.abs(x.h-x.t.reduce((s,t)=>s+t.amt,0))<1){const tsum=x.t.reduce((s,t)=>s+t.amt,0);gv={formula:F+r+'+'+tsum,result:x.g};}
       else gv=x.g;
       xc(ws,G+r,gv,{box:1,fmt});
       xc(ws,H+r,{formula:'G'+r+'-'+F+r,result:x.h},{box:1,fmt});
@@ -1119,6 +1136,7 @@ function pdfBA(doc,d,first){
   let fy=doc.lastAutoTable.finalY;
   fy=Math.max(fy,den(ket.kecil,'Pecahan Kas Kecil',rep.kecil,0,'',M+g3+4));
   fy=Math.max(fy,den(ket.besar,'Pecahan Kas Besar',rep.besar,rep.setoran,rep.setoranTgl,M+2*(g3+4)));
+  if(ket.kasir&&ket.kasir.length){const sy=y;y=fy+4;fy=Math.max(fy,den(ket.kasir,'Pecahan Saldo Kas Besar (Kasir)',rep.kasir,0,'',M));y=sy;}
   const trows=ket.transfers.length?ket.transfers.map((t,i)=>[i+1,t.tgl,t.nama,fmt(t.amt),t.ket,t.bank]):[[{content:'Tidak ada',colSpan:6}]];
   trows.push([{content:'Total',colSpan:3,styles:{fontStyle:'bold'}},{content:fmt(ket.transfers.reduce((s,t)=>s+t.amt,0)),styles:{fontStyle:'bold'}},'','']);
   doc.autoTable(Object.assign({},PDF_GRID,{startY:fy+5,margin:{left:M,right:M},head:[[{content:'Transfer belum diinput',colSpan:6}],['No','Tgl','Nama','Jumlah (Rp)','Keterangan','Bank']],body:trows,styles:Object.assign({},PDF_GRID.styles,{fontSize:8,cellPadding:.9}),columnStyles:{0:{cellWidth:10,halign:'center'},1:{cellWidth:24},3:{halign:'right',cellWidth:32}}}));
@@ -1197,7 +1215,7 @@ function stSigners(k,t,d){
 function stSet(k,t,f,v){const id=k+'|'+t,s=Object.assign({},ST_NAMES[id]||{});s[f]=v;ST_NAMES[id]=s;try{localStorage.setItem('co_st2',JSON.stringify(ST_NAMES))}catch(e){}}
 function stClose(t){return 'Demikian Berita Acara Serah Terima '+(t==='kecil'?'Kas Kecil':'Kasir')+' ini dibuat dengan sebenarnya, untuk dipergunakan sebagaimana mestinya.'}
 function stDoc(d,t){
-  const rep=d.rep,keep=r=>t==='kecil'?r.kind==='kk':(r.kind==='pen'||r.kind==='pit'||r.kind==='oth');
+  const rep=d.rep,keep=r=>t==='kecil'?r.kind==='kk':(r.kind==='pen'||r.kind==='pit'||r.kind==='oth'||r.kind==='ksr');
   const secs=[];
   rep.sections.forEach(sec=>{
     if(sec.heading)return;
@@ -1306,10 +1324,12 @@ function pdfST(doc,d,k,first){
   if(STT==='kecil'){
     const ex=d.ket.expenses.length?d.ket.expenses.map(e=>[e.ket,fmt(e.amt)]):[[{content:'Tidak ada',colSpan:2}]];ex.push([{content:'Total',styles:b},{content:fmt(d.rep.exp),styles:b}]);
     tb('Pengeluaran yang belum dicatat',['Keterangan','Jumlah'],ex,M);tb('Pecahan Kas Kecil',['Pecahan','Lembar','Total'],den(d.ket.kecil).concat([tt(d.rep.kecil)]),M+g3+4);
+    if(d.ket.kasir&&d.ket.kasir.length)tb('Pecahan Saldo Kas Besar (Kasir)',['Pecahan','Lembar','Total'],den(d.ket.kasir).concat([tt(d.rep.kasir)]),M+2*(g3+4));
   }else{
     const rows=den(d.ket.besar).concat([tt(d.rep.besar)]);
     if(d.rep.setoran>0){rows.push([{content:'Sudah setor bank'+(d.rep.setoranTgl?' '+d.rep.setoranTgl:''),colSpan:2},fmt(d.rep.setoran)]);rows.push([{content:'Grand Total',colSpan:2,styles:b},{content:fmt(r2(d.rep.besar+d.rep.setoran)),styles:b}])}
     tb('Pecahan Kas Besar',['Pecahan','Lembar','Total'],rows,M);
+    if(d.ket.kasir&&d.ket.kasir.length)tb('Pecahan Saldo Kas Besar (Kasir)',['Pecahan','Lembar','Total'],den(d.ket.kasir).concat([tt(d.rep.kasir)]),M+g3+4);
   }
 }
 async function exportStPdf(){
