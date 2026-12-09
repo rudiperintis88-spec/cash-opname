@@ -130,7 +130,6 @@ body.viewer #bXls,body.viewer #bSel,body.viewer #bPrint{display:none}
       <button class="rbtn" id="bReload" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2L3 16"/><path d="M3 21v-5h5"/><path d="M3 12a9 9 0 0 1 15.5-6.2L21 8"/><path d="M21 3v5h-5"/></svg><span id="rlabel">Refresh</span></button>
     </div>
     <div class="src" id="src">Sumber: -</div>
-    <div class="who noprint" id="who"></div>
   </div>
 </header>
 <section class="hero noprint" id="hero"></section>
@@ -256,28 +255,54 @@ const cell=(rows,r,c)=>{const x=rows[r]&&rows[r][c];return x==null?'':String(x).
 const acct=s=>{const m=/\(([^)]*)\)/.exec(s||'');return m?m[1].replace(/\D/g,''):''};
 const norm=s=>String(s||'').toLowerCase().replace(/\s+/g,' ').trim();
 /* ===================== PARSE SHEET "KET ..." ===================== */
+function findCols(rows,r,names){ /* cari kolom berdasarkan judul kolom di baris r */
+  const o={};(rows[r]||[]).forEach((v,c)=>{const n=norm(v);for(const k in names){if(o[k]==null&&names[k](n,c))o[k]=c}});return o}
 function parseKet(rows){
   const out={expenses:[],kecil:[],besar:[],transfers:[],setoran:0};
-  for(let r=2;r<80&&r<rows.length;r++){
-    const a=cell(rows,r,0),b=parseNum(cell(rows,r,1));
-    if(/total/i.test(a))break;
-    if(a&&b!==null&&norm(a)!=='keterangan')out.expenses.push({ket:a,amt:b});
+  const N=rows.length;
+  /* --- pengeluaran: kolom dengan judul "Pengeluaran yang belum dicatat", jumlahnya di kolom berikutnya / berjudul Jumlah --- */
+  let eh=-1,ec=-1;
+  for(let r=0;r<N&&eh<0;r++)(rows[r]||[]).forEach((v,c)=>{if(eh<0&&/belum dicatat/.test(norm(v))){eh=r;ec=c}});
+  if(eh>=0){
+    let ac=ec+1;(rows[eh]||[]).forEach((v,c)=>{if(c>ec&&c<=ec+2&&/^jumlah/.test(norm(v)))ac=c});
+    for(let r=eh+1;r<N;r++){
+      const a=cell(rows,r,ec),b=parseNum(cell(rows,r,ac));
+      if(/total/i.test(a))break;
+      if(/pecahan/i.test(a))break;
+      if(a&&b!==null)out.expenses.push({ket:a,amt:b});
+    }
   }
+  /* --- pecahan: judul kolom "Pecahan" dan "Lembar"; kas kecil/besar dikenali dari judul bagian di atasnya --- */
   const heads=[];
-  for(let r=0;r<rows.length;r++) if(norm(cell(rows,r,3))==='pecahan')heads.push(r);
-  [['kecil',heads[0]],['besar',heads[1]]].forEach(([k,h])=>{
-    if(h==null)return;
-    for(let r=h+1;r<rows.length;r++){
-      if(/total/i.test(cell(rows,r,3))||/pecahan/i.test(cell(rows,r,3)))break;
-      const d=parseNum(cell(rows,r,3)); if(d===null)continue;
-      out[k].push({den:d,lbr:parseNum(cell(rows,r,5))||0});
+  for(let r=0;r<N;r++)(rows[r]||[]).forEach((v,c)=>{if(norm(v)==='pecahan')heads.push({r,c})});
+  heads.forEach((h,idx)=>{
+    const cols=findCols(rows,h.r,{lbr:(n,c)=>c>h.c&&n==='lembar'});
+    const lc=cols.lbr!=null?cols.lbr:h.c+2;
+    let kind=idx===0?'kecil':'besar';
+    for(let r=h.r-1;r>=Math.max(0,h.r-3);r--){const s=norm(cell(rows,r,h.c));if(/kas besar/.test(s)){kind='besar';break}if(/kas kecil/.test(s)){kind='kecil';break}}
+    for(let r=h.r+1;r<N;r++){
+      const s=cell(rows,r,h.c);
+      if(/total/i.test(s)||/pecahan/i.test(s))break;
+      const d=parseNum(s); if(d===null)continue;
+      out[kind].push({den:d,lbr:parseNum(cell(rows,r,lc))||0});
     }
   });
-  const hasSet=/setor/i.test(cell(rows,1,8));
-  for(let r=2;r<rows.length;r++){
-    const tgl=cell(rows,r,11),amt=parseNum(cell(rows,r,13)),ket=cell(rows,r,14);
-    if(amt&&tgl&&(!ket||/belum/i.test(ket)))out.transfers.push({no:cell(rows,r,10),tgl,nama:cell(rows,r,12),amt,ket,bank:cell(rows,r,15)});
-    if(hasSet){const s=parseNum(cell(rows,r,8)); if(s)out.setoran+=s;}
+  /* --- setoran: kolom berjudul "Sudah Setor Bank" --- */
+  let sh=-1,sc=-1;
+  for(let r=0;r<N&&sh<0;r++)(rows[r]||[]).forEach((v,c)=>{if(sh<0&&/setor/.test(norm(v))&&norm(v).length<30){sh=r;sc=c}});
+  if(sh>=0)for(let r=sh+1;r<N;r++){const s=parseNum(cell(rows,r,sc));if(s)out.setoran+=s}
+  /* --- transfer: judul kolom No, Tgl, Nama, Jumlah, Keterangan, Bank --- */
+  let th=-1,tc=null;
+  for(let r=0;r<N&&th<0;r++){
+    const f=findCols(rows,r,{tgl:n=>n==='tgl'||n==='tanggal',nama:n=>n==='nama'});
+    if(f.tgl!=null&&f.nama!=null){th=r;tc=f}
+  }
+  if(th>=0){
+    const f=findCols(rows,th,{no:(n,c)=>n==='no'&&c<tc.tgl,jml:(n,c)=>/^jumlah/.test(n)&&c>tc.nama,ket:(n,c)=>n==='keterangan'&&c>tc.nama,bank:(n,c)=>n==='bank'&&c>tc.nama});
+    for(let r=th+1;r<N;r++){
+      const tgl=cell(rows,r,tc.tgl),amt=parseNum(cell(rows,r,f.jml)),ket=f.ket!=null?cell(rows,r,f.ket):'';
+      if(amt&&tgl&&(!ket||/belum/i.test(ket)))out.transfers.push({no:f.no!=null?cell(rows,r,f.no):'',tgl,nama:cell(rows,r,tc.nama),amt,ket,bank:f.bank!=null?cell(rows,r,f.bank):''});
+    }
   }
   return out;
 }
@@ -285,22 +310,29 @@ function parseKet(rows){
 function parseBA(rows){
   const o={title:'',per:'',medan:'',kk:null,pen:null,pit:null,kb:null,banks:[],notes:[],closing:'',sig:[],warn:[]};
   let mode='top',i=0;
+  /* kolom dikenali dari judul kolom: No., Description, Saldo akhir di sistem, Pengeluaran yang belum dicatat */
+  let cNo=0,cDs=1,cC=2,cD=3,nNo=0,nTx=1;
+  for(let r=0;r<rows.length;r++){
+    const f=findCols(rows,r,{no:n=>n==='no.'||n==='no',ds:n=>n==='description'||n==='deskripsi',c:n=>/saldo akhir/.test(n),d:n=>/pengeluaran/.test(n)});
+    if(f.no!=null&&f.ds!=null&&f.c!=null){cNo=f.no;cDs=f.ds;cC=f.c;if(f.d!=null)cD=f.d;break}
+  }
+  const firstTxt=r=>{const x=(rows[r]||[]).find(v=>String(v==null?'':v).trim());return x==null?'':String(x).trim()};
   for(i=0;i<rows.length;i++){
-    const a=cell(rows,i,0),b=cell(rows,i,1);
-    if(/^cash opname/i.test(a)){o.title=a;continue}
-    if(/^per\s/i.test(a)){o.per=a;continue}
-    if(/^medan/i.test(a)){o.medan=a;continue}
-    if(/^demikian/i.test(a)){o.closing=a;continue}
-    if(/^laporan kas besar/i.test(a)){mode='bank';continue}
-    if(norm(a)==='no.'&&/note/i.test(b)){mode='notes';continue}
-    if(/diperiksa oleh/i.test(b)){o.sigAt=i;break}
-    if(mode==='notes'){ if(a&&b)o.notes.push({no:a,text:b}); continue }
+    const a=cell(rows,i,cNo),b=cell(rows,i,cDs),ft=firstTxt(i);
+    if(/^cash opname/i.test(ft)){o.title=ft;continue}
+    if(/^per\s/i.test(ft)){o.per=ft;continue}
+    if(/^medan/i.test(ft)){o.medan=ft;continue}
+    if(/^demikian/i.test(ft)){o.closing=ft;continue}
+    if(/^laporan kas besar/i.test(ft)){mode='bank';continue}
+    {const f=findCols(rows,i,{no:n=>n==='no.'||n==='no',tx:n=>/^note/.test(n)});if(f.no!=null&&f.tx!=null){mode='notes';nNo=f.no;nTx=f.tx;continue}}
+    if((rows[i]||[]).some(v=>/diperiksa oleh/i.test(String(v||'')))){o.sigAt=i;break}
+    if(mode==='notes'){ const na=cell(rows,i,nNo),nb=cell(rows,i,nTx); if(na&&nb)o.notes.push({no:na,text:nb}); continue }
     if(mode==='top'&&/^\d+$/.test(a)&&b){
-      const row={no:a,desc:b,c:parseNum(cell(rows,i,2))||0,d:parseNum(cell(rows,i,3))||0};
+      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:parseNum(cell(rows,i,cD))||0};
       if(/kas kecil/i.test(b))o.kk=row; else if(/penerimaan/i.test(b))o.pen=row; else if(/penitipan/i.test(b))o.pit=row;
     }
     if(mode==='bank'&&/^[a-z]$/i.test(a)&&b){
-      const row={no:a,desc:b,c:parseNum(cell(rows,i,2))||0,d:0};
+      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:0};
       if(!o.kb&&/kas besar/i.test(b))o.kb=row; else o.banks.push(row);
     }
   }
@@ -507,7 +539,7 @@ async function loadAll(){
   const errors=[],usedSnap=[],data={};
   await Promise.all(CFG.branches.map(async b=>{
     const res={};
-    for(const [k,gid,nm,cols] of [['ket',b.ketGid,b.ketName,'A1:P80'],['ba',b.baGid,b.baName,'A1:K80']]){
+    for(const [k,gid,nm,cols] of [['ket',b.ketGid,b.ketName,'A1:Z200'],['ba',b.baGid,b.baName,'A1:Z200']]){
       try{
         if(MCP){
           res[k]=await readMcp(nm,cols);
@@ -899,8 +931,6 @@ function startApp(){
 function enter(role,name){
   ROLE=role;USER=name;
   document.body.classList.remove('locked');document.body.classList.toggle('viewer',role==='viewer');
-  $('#who').innerHTML='Masuk: <b>'+esc(name)+'</b> · '+(role==='master'?'akses penuh':'hanya lihat')+' · <button type="button" id="bOut">Keluar</button>';
-  $('#bOut').onclick=()=>{try{sessionStorage.removeItem('co_auth')}catch(e){}location.reload()};
   startApp();
 }
 $('#lgEye').onclick=()=>{const p=$('#lgPass');p.type=p.type==='password'?'text':'password'};
