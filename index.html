@@ -460,7 +460,7 @@ function compute(ket,ba){
   {const tg=[...new Set((ket.setoranRows||[]).map(x=>x.tgl).filter(Boolean))];if(tg.length)R.setoranTgl=tg.join(', ');else{const m=setorNote&&setorNote.text.match(/\d{1,2}\/\d{1,2}\/\d{4}/);R.setoranTgl=m?m[0]:''}}
   // seksi 3
   const rows3=[];
-  if(ba.kb){const r=mk(ba.kb,besar,{kind:'kb'});rows3.push(r);R.kb=r}
+  if(ba.kb){const r=mk(ba.kb,besar,{kind:'kb'});r.desc='Kas Besar';rows3.push(r);R.kb=r}
   const used=new Set(),assigned=[];
   ba.banks.forEach(b=>{b._g=b.c});
   const unmatched=[];
@@ -709,7 +709,7 @@ function collectSelisih(keys){
     if(!d||!d.rep){groups.push({b,err:true,items:[],total:0});return}
     const items=[],rep=d.rep;
     rep.sections.forEach(sec=>sec.rows.forEach(r=>{
-      const base={label:r.no+'. '+r.desc,buku:r.f,opn:r.g,h:r.h,dec:sec.dec};
+      const base={label:r.no+'. '+r.desc,buku:r.f,opn:r.g,h:r.h,dec:sec.dec,kind:r.kind};
       if(Math.abs(r.h)>=0.5){
         if(r.kind==='bank'&&r.t&&r.t.length){
           items.push(Object.assign(base,{st:'transfer',detail:r.t.map(t=>t.tgl+' · '+(t.nama&&t.nama!=='-'?t.nama:'(tanpa nama)')+' · '+rp(t.amt)),cek:'Transfer ini sudah masuk rekening tetapi belum diinput di sistem. Setelah diinput, saldo akhir di sistem berubah dan selisih hilang.'}));
@@ -732,7 +732,11 @@ function collectSelisih(keys){
       }
     }));
     (rep.unmatched||[]).forEach(t=>items.push({label:'Transfer tanpa rekening yang cocok',buku:0,opn:t.amt,h:t.amt,dec:false,st:'cek',detail:[t.tgl+' · '+(t.nama&&t.nama!=='-'?t.nama:'(tanpa nama)')+' · '+rp(t.amt)+' · '+t.bank],cek:'Kolom Bank di sheet "'+b.ketName+'" tidak cocok dengan daftar rekening di sheet "'+b.baName+'". Samakan penulisannya.'}));
-    const total=r2(rep.sections.reduce((x,s)=>x+s.total.h,0));
+    let total=r2(rep.sections.reduce((x,s)=>x+s.total.h,0));
+    /* selisih pembulatan Penerimaan Kasir/Penitipan Harian = selisih Kas Besar (uang yang sama): dihitung sekali */
+    const kbI=items.findIndex(i=>i.kind==='kb'&&i.st==='bulat');
+    if(kbI>=0){const kb=items[kbI],tw=items.find(i=>(i.kind==='pen'||i.kind==='pit')&&i.st==='bulat'&&Math.abs(i.h-kb.h)<0.5);
+      if(tw){items.splice(kbI,1);total=r2(total-kb.h);tw.cek='Selisih kecil, dicatat sebagai pembulatan. Sama dengan selisih Kas Besar, jadi dihitung sekali.'}}
     groups.push({b,items,total});
   });
   return groups;
