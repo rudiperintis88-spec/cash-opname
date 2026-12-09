@@ -4,6 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cash Opname</title>
+<meta property="og:type" content="website">
+<meta property="og:title" content="Cash Opname">
+<meta property="og:site_name" content="Cash Opname">
+<meta property="og:description" content="Laporan Berita Acara Cash Opname per cabang">
+<meta name="twitter:title" content="Cash Opname">
+<meta name="description" content="Laporan Berita Acara Cash Opname per cabang">
 <meta name="color-scheme" content="only light">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -315,13 +321,14 @@ function parseKet(rows){
 }
 /* ===================== PARSE SHEET BERITA ACARA ===================== */
 function parseBA(rows){
-  const o={title:'',per:'',medan:'',kk:null,pen:null,pit:null,kb:null,banks:[],notes:[],closing:'',sig:[],warn:[]};
+  const o={title:'',per:'',medan:'',kk:null,pen:null,pit:null,kb:null,banks:[],notes:[],closing:'',sig:[],warn:[],top:[]};
+  let grp=[];const closeGrp=()=>{if(grp.length)o.top.push(grp);grp=[]};
   let mode='top',i=0;
   /* kolom dikenali dari judul kolom: No., Description, Saldo akhir di sistem, Pengeluaran yang belum dicatat */
-  let cNo=0,cDs=1,cC=2,cD=3,nNo=0,nTx=1;
+  let cNo=0,cDs=1,cC=2,cD=3,cO=-1,nNo=0,nTx=1;
   for(let r=0;r<rows.length;r++){
-    const f=findCols(rows,r,{no:n=>n==='no.'||n==='no',ds:n=>n==='description'||n==='deskripsi',c:n=>/saldo akhir/.test(n),d:n=>/pengeluaran/.test(n)});
-    if(f.no!=null&&f.ds!=null&&f.c!=null){cNo=f.no;cDs=f.ds;cC=f.c;if(f.d!=null)cD=f.d;break}
+    const f=findCols(rows,r,{no:n=>n==='no.'||n==='no',ds:n=>n==='description'||n==='deskripsi',c:n=>/saldo akhir/.test(n),d:n=>/pengeluaran/.test(n),o:n=>n==='opname'});
+    if(f.no!=null&&f.ds!=null&&f.c!=null){cNo=f.no;cDs=f.ds;cC=f.c;if(f.d!=null)cD=f.d;if(f.o!=null)cO=f.o;break}
   }
   const firstTxt=r=>{const x=(rows[r]||[]).find(v=>String(v==null?'':v).trim());return x==null?'':String(x).trim()};
   for(i=0;i<rows.length;i++){
@@ -330,13 +337,15 @@ function parseBA(rows){
     if(/^per\s/i.test(ft)){o.per=ft;continue}
     if(/^medan/i.test(ft)){o.medan=ft;continue}
     if(/^demikian/i.test(ft)){o.closing=ft;continue}
-    if(/^laporan kas besar/i.test(ft)){mode='bank';continue}
+    if(/^laporan kas besar/i.test(ft)){closeGrp();mode='bank';continue}
+    if(mode==='top'&&/^total$/i.test(ft)){closeGrp();continue}
     {const f=findCols(rows,i,{no:n=>n==='no.'||n==='no',tx:n=>/^note/.test(n)});if(f.no!=null&&f.tx!=null){mode='notes';nNo=f.no;nTx=f.tx;continue}}
     if((rows[i]||[]).some(v=>/diperiksa oleh/i.test(String(v||'')))){o.sigAt=i;break}
     if(mode==='notes'){ const na=cell(rows,i,nNo),nb=cell(rows,i,nTx); if(na&&nb)o.notes.push({no:na,text:nb}); continue }
     if(mode==='top'&&/^\d+$/.test(a)&&b){
-      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:parseNum(cell(rows,i,cD))||0};
-      if(/kas kecil/i.test(b))o.kk=row; else if(/penerimaan/i.test(b))o.pen=row; else if(/penitipan/i.test(b))o.pit=row;
+      const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:parseNum(cell(rows,i,cD))||0,opn:cO>=0?parseNum(cell(rows,i,cO)):null};
+      if(/kas kecil/i.test(b)&&!o.kk)o.kk=row; else if(/penerimaan/i.test(b)&&!o.pen)o.pen=row; else if(/penitipan/i.test(b)&&!o.pit)o.pit=row;
+      grp.push(row);
     }
     if(mode==='bank'&&/^[a-z]$/i.test(a)&&b){
       const row={no:a,desc:b,c:parseNum(cell(rows,i,cC))||0,d:0};
@@ -385,22 +394,25 @@ function compute(ket,ba){
   R.kecil=kecil;R.besar=besar;R.exp=exp;
   const mk=(row,opname,extra)=>{const f=r2(row.c-row.d);return Object.assign({no:row.no,desc:row.desc,c:row.c,d:row.d,f,g:r2(opname),h:r2(opname-f)},extra||{})};
   const tot=rows=>({tot:true,c:r2(sum(rows,x=>x.c)),d:r2(sum(rows,x=>x.d)),f:r2(sum(rows,x=>x.f)),g:r2(sum(rows,x=>x.g)),h:r2(sum(rows,x=>x.h))});
-  // seksi 1
-  if(ba.kk){ const r=mk(Object.assign({},ba.kk,{d:exp}),kecil,{kind:'kk'}); R.sections.push({rows:[r],total:tot([r]),dec:false}); R.kk=r; }
-  // seksi 2
-  if(ba.pen||ba.pit){
-    const pitF=ba.pit?r2(ba.pit.c-ba.pit.d):0;
-    const pitG=Math.max(0,Math.min(besar,pitF));
-    /* Setoran bank hanya tambahan: dipakai bila pecahan kas besar kurang dari saldo buku penerimaan kasir, supaya selisih di berita acara tidak minus */
-    const penF=ba.pen?r2(ba.pen.c-ba.pen.d):0;
-    const base=r2(besar-pitG);
-    if(setAvail>0&&ba.pen&&base<penF-0.5)setoran=setAvail;
-    const penG=r2(base+setoran);
-    const rows=[];
-    if(ba.pen)rows.push(mk(ba.pen,penG,{kind:'pen'}));
-    if(ba.pit)rows.push(mk(ba.pit,pitG,{kind:'pit'}));
+  // seksi 1 & 2: semua baris bernomor di bagian atas Berita Acara (1, 2, 3, ... dst), per kelompok
+  const pitF=ba.pit?r2(ba.pit.c-ba.pit.d):0;
+  const pitG=Math.max(0,Math.min(besar,pitF));
+  /* Setoran bank hanya tambahan: dipakai bila pecahan kas besar kurang dari saldo buku penerimaan kasir, supaya selisih di berita acara tidak minus */
+  const penF=ba.pen?r2(ba.pen.c-ba.pen.d):0;
+  const base=r2(besar-pitG);
+  if(setAvail>0&&ba.pen&&base<penF-0.5)setoran=setAvail;
+  const penG=r2(base+setoran);
+  const groups=ba.top&&ba.top.length?ba.top:[[ba.kk].filter(Boolean),[ba.pen,ba.pit].filter(Boolean)].filter(g=>g.length);
+  R.oth=[];
+  groups.forEach(g=>{
+    const rows=g.map(src=>{
+      if(src===ba.kk){const r=mk(Object.assign({},src,{d:exp}),kecil,{kind:'kk'});R.kk=r;return r}
+      if(src===ba.pen)return mk(src,penG,{kind:'pen'});
+      if(src===ba.pit)return mk(src,pitG,{kind:'pit'});
+      const r=mk(src,src.opn!=null?src.opn:r2(src.c-src.d),{kind:'oth'});R.oth.push(r);return r;
+    });
     R.sections.push({rows,total:tot(rows),dec:false});
-  }
+  });
   R.setoran=setoran;R.showSetoran=setoran>0;
   {const tg=[...new Set((ket.setoranRows||[]).map(x=>x.tgl).filter(Boolean))];if(tg.length)R.setoranTgl=tg.join(', ');else{const m=setorNote&&setorNote.text.match(/\d{1,2}\/\d{1,2}\/\d{4}/);R.setoranTgl=m?m[0]:''}}
   // seksi 3
@@ -440,6 +452,7 @@ function compute(ket,ba){
     }
     add(ba.pen?ba.pen.no:null,t);
   }
+  R.oth.forEach(r=>{if(Math.abs(r.h)>=0.5)add(r.no,'Selisih '+r.desc+' '+(r.h>0?'lebih ':'kurang ')+rp(Math.abs(r.h)),Math.abs(r.h)>=1000)});
   if(R.kb&&Math.abs(R.kb.h)>=0.5){
     const v=R.kb.h; add(R.kb.no,Math.abs(v)<1000?('Total '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))+' Pembulatan'):('Selisih kas besar '+(v>0?'lebih ':'kurang ')+rp(Math.abs(v))),Math.abs(v)>=1000);
   }
@@ -658,6 +671,7 @@ function collectSelisih(keys){
         }else{
           let cek;
           if(r.kind==='kk')cek='Periksa pecahan kas kecil dan daftar pengeluaran yang belum dicatat di sheet "'+b.ketName+'", serta saldo akhir di sistem di sheet "'+b.baName+'" (kolom C).';
+          else if(r.kind==='oth')cek='Selisih diambil dari kolom Opname pada baris ini di sheet "'+b.baName+'". Periksa angka Opname dan Saldo akhir di sistem pada baris tersebut.';
           else if(r.kind==='bank')cek='Opname rekening berbeda dari saldo di sistem. Periksa saldo di sheet "'+b.baName+'" atau tambahkan transfer yang belum diinput di sheet "'+b.ketName+'".';
           else cek='Periksa pecahan kas besar di sheet "'+b.ketName+'", kolom "Sudah Setor Bank", dan saldo akhir di sistem di sheet "'+b.baName+'".';
           items.push(Object.assign(base,{st:'cek',detail:[],cek}));
