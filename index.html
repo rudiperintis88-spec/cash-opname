@@ -141,7 +141,13 @@ body:not(.locked) #login{display:none}
 .lg-err{color:#dc2626;text-align:center;margin:10px 0 0;font-size:14px;min-height:20px}
 .who{color:var(--mut);font-size:14px;text-align:right}
 .who button{border:0;background:none;color:var(--blue);font:inherit;font-size:14px;cursor:pointer;padding:0;text-decoration:underline}
-body.viewer #bXls,body.viewer #bSel,body.viewer #bPrint{display:none}
+body.viewer .xm,body.viewer #bSel{display:none}
+.xm{position:relative;display:inline-block}.xm .btn{white-space:nowrap}.xm .btn:after{content:' \25BE';font-size:11px}
+.xmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.14);min-width:250px;padding:6px}
+.xmenu[hidden]{display:none}
+.xmenu button{display:block;width:100%;text-align:left;border:0;background:none;font:inherit;padding:9px 12px;border-radius:8px;cursor:pointer;color:#111}
+.xmenu button:hover{background:var(--soft)}.xmenu b{display:block;font-size:14px}.xmenu small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+@media (max-width:860px){.tools .xm{flex:1}.tools .xm .btn{width:100%}.xmenu{min-width:min(280px,86vw)}}
 @media (max-width:860px){.who{text-align:left;font-size:13px}}
 @media print{#login,.who{display:none!important}body.viewer{display:none}}
 </style>
@@ -170,7 +176,7 @@ body.viewer #bXls,body.viewer #bSel,body.viewer #bPrint{display:none}
 <section class="hero noprint" id="hero"></section>
 <div class="tools noprint">
   <div class="tabs sub" id="seg" role="tablist"><button type="button" class="tab sg" data-s="ba" role="tab">Berita Acara</button><button type="button" class="tab sg" data-s="st" role="tab">Serah Terima</button><button type="button" class="tab sg" data-s="sel" role="tab">Selisih<span class="cnt" id="selCnt"></span></button></div>
-  <div style="display:flex;gap:8px;margin-left:auto"><button class="btn" id="bXls" type="button">Export Excel</button><button class="btn pri" id="bPrint" type="button">Export PDF</button></div>
+  <div style="display:flex;gap:8px;margin-left:auto"><span class="xm"><button class="btn" id="bXls" type="button" aria-haspopup="true">Export Excel</button><div class="xmenu" hidden></div></span><span class="xm"><button class="btn pri" id="bPrint" type="button" aria-haspopup="true">Export PDF</button><div class="xmenu" hidden></div></span></div>
 </div>
 <div class="alerts noprint" id="alerts"></div>
 <main><div class="wrap" id="view"></div></main>
@@ -765,12 +771,12 @@ function selisihHtml(keys){
   });
   return h+'</article>';
 }
-async function exportSelisih(keys,sts,label){
+async function exportSelisih(keys,sts,label,opt){
   if(ROLE!=='master'){flash('Akses hanya lihat: export dinonaktifkan.');return}
   if(typeof ExcelJS==='undefined'){flash('Library Excel belum termuat, coba lagi sebentar.');return}
   try{
     const G=filterG(collectSelisih(keys),sts);
-    const wb=new ExcelJS.Workbook();wb.creator='Internal Audit';
+    const wb=opt&&opt.wb||new ExcelJS.Workbook();wb.creator='Internal Audit';
     const ws=wb.addWorksheet('Laporan Selisih',{pageSetup:{orientation:'landscape',paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0}});
     [16,44,20,20,20,24,80].forEach((w,i)=>{ws.getColumn(i+1).width=w});
     ws.mergeCells('A1:G1');xc(ws,'A1','LAPORAN SELISIH CASH OPNAME'+(label?' — '+label.toUpperCase():''),{font:{bold:true,size:16},al:{horizontal:'center'}});
@@ -792,11 +798,12 @@ async function exportSelisih(keys,sts,label){
         r++;
       });
     });
+    if(opt)return;
     const buf=await wb.xlsx.writeBuffer();
     const n=new Date(),p=x=>String(x).padStart(2,'0');
     await saveFile(buf,'Laporan Selisih Cash Opname '+(label?label+' ':'')+(!label&&keys&&keys.length===1?CFG.branches.find(b=>b.key===keys[0]).label+' ':'')+p(n.getDate())+p(n.getMonth()+1)+String(n.getFullYear()).slice(2)+'.xlsx');
     flash('File Excel disiapkan.');
-  }catch(e){flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||e))}
+  }catch(e){if(opt)throw e;flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||e))}
 }
 /* ===================== EXPORT EXCEL (susunan sama dengan file Excel contoh) ===================== */
 const XF={
@@ -961,19 +968,21 @@ async function exportXlsx(){
   if(typeof ExcelJS==='undefined'){flash('Library Excel belum termuat, coba lagi sebentar.');return}
   for(const k of keysFor(ACTIVE))await exportBranch(k);
 }
-async function exportBranch(key){
+async function exportBranch(key,opt){
   const d=STATE.data[key];if(!d||!d.rep){flash('Data belum siap.');return}
   const b=CFG.branches.find(x=>x.key===key);
   try{
-    const wb=new ExcelJS.Workbook();wb.creator='Internal Audit';
+    const wb=opt&&opt.wb||new ExcelJS.Workbook();wb.creator='Internal Audit';
     const refs=rincianRefs(d.ket,d.rep,'Rincian Uang');
     buildBA(wb,'Berita Acara',d,refs);
     buildRincian(wb,'Rincian Uang',d.ket,d.rep);
     buildTransfer(wb,'Transfer Belum Input',d.ket);
+    if(opt)return;
     const buf=await wb.xlsx.writeBuffer();
     await saveFile(buf,'Hasil Cash Opname '+b.label+' '+fileStamp(d.ba.title)+'.xlsx');
     flash('File Excel disiapkan.');
   }catch(e){
+    if(opt)throw e;
     const c=e&&e.code;
     flash(c==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||c||e));
   }
@@ -1196,17 +1205,17 @@ function stBind(){
     const el=document.querySelector('[data-sn="'+i.dataset.k+'|'+i.dataset.f+'"]');if(el)el.innerHTML=i.value?esc(i.value):(/r$/.test(i.dataset.f)?'':'&nbsp;');
   });
 }
-async function exportStXlsx(){
+async function exportStXlsx(opt){
   if(ROLE!=='master'){flash('Akses hanya lihat: export dinonaktifkan.');return}
   if(typeof ExcelJS==='undefined'){flash('Library Excel belum termuat, coba lagi sebentar.');return}
   try{
-    const keys=keysFor(ACTIVE),wb=new ExcelJS.Workbook();wb.creator='Internal Audit';
+    const keys=opt&&opt.keys||keysFor(ACTIVE),wb=opt&&opt.wb||new ExcelJS.Workbook();wb.creator='Internal Audit';
     const thin={style:'thin',color:{argb:'FF000000'}},bx={top:thin,left:thin,bottom:thin,right:thin};
     let stamp='',lab=CFG.branches.find(x=>x.key===ACTIVE);lab=lab?lab.label:'Semua Cabang';
     keys.forEach(k=>{
       const d=STATE.data[k];if(!d||!d.rep)return;
       const b=CFG.branches.find(x=>x.key===k),doc=stDoc(d,STT),sg=stSigners(k,STT,d);stamp=fileStamp(d.ba.title);
-      let ws=wb.addWorksheet(b.label);[6,46,22,22,20,20,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
+      let ws=wb.addWorksheet(opt?(STT==='kecil'?'ST Kas Kecil':'ST Kasir'):b.label);[6,46,22,22,20,20,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
       ws.mergeCells('A1:G1');ws.getCell('A1').value=doc.head;ws.getCell('A1').font={bold:true,size:16,name:'Times New Roman'};ws.getCell('A1').alignment={horizontal:'center'};
       ws.getCell('A3').value=doc.title;ws.getCell('A3').font={bold:true,name:'Times New Roman'};
       const hr=ws.addRow([]);let r=5;
@@ -1222,7 +1231,7 @@ async function exportStXlsx(){
         g.people.forEach((p,i)=>{if(!p.name&&i>0)return;const c=ws.getCell(r+4,col+i);c.value=p.name;c.font={bold:true,underline:true,name:'Times New Roman',size:9};c.alignment={horizontal:'center',wrapText:true};const c2=ws.getCell(r+5,col+i);c2.value=p.role;c2.font={name:'Times New Roman',size:8};c2.alignment={horizontal:'center',wrapText:true}});
         col+=g.people.length});
       ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
-      ws=wb.addWorksheet('Rincian '+b.label);[4,30,22,22,18,18,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
+      ws=wb.addWorksheet(opt?'Rincian ST '+(STT==='kecil'?'Kas Kecil':'Kasir'):'Rincian '+b.label);[4,30,22,22,18,18,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
       ws.getCell('A1').value='Rincian Uang — Serah Terima '+(STT==='kecil'?'Kas Kecil':'Kasir')+' '+b.label;ws.getCell('A1').font={bold:true,size:14,name:'Times New Roman'};r=3;
       const tbl=(title,head,rows)=>{ws.getCell(r,1).value=title;ws.getCell(r,1).font={bold:true,name:'Times New Roman'};r++;head.forEach((h,i)=>{const c=ws.getCell(r,[2,3,4][i]);c.value=h;c.font={bold:true,name:'Times New Roman'};c.border=bx;c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFD9D9D9'}}});r++;rows.forEach(v=>{v.forEach((x,i)=>{const c=ws.getCell(r,[2,3,4][i]);c.value=x;c.border=bx;c.font={name:'Times New Roman'};if(i>0)c.numFmt='#,##0;-#,##0;"-"'});r++});r++};
       const den=arr=>arr.map(z=>['Rp '+nf0.format(z.den),z.lbr||0,z.den*z.lbr]);
@@ -1236,10 +1245,11 @@ async function exportStXlsx(){
       }
       ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
     });
+    if(opt)return;
     const buf=await wb.xlsx.writeBuffer();
     await saveFile(buf,ST_TITLE[STT].replace(/\b(\w)(\w*)/g,(m,a,b)=>a+b.toLowerCase())+' '+lab+' '+stamp+'.xlsx');
     flash('File Excel disiapkan.');
-  }catch(e){flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||e))}
+  }catch(e){if(opt)throw e;flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||e))}
 }
 function pdfST(doc,d,k,first){
   const M=PDF_M,W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight(),TW=W-2*M,dd=stDoc(d,STT),sg=stSigners(k,STT,d);
@@ -1285,11 +1295,61 @@ async function exportStPdf(){
     flash('File PDF disiapkan.');
   }catch(e){flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export PDF gagal: '+((e&&e.message)||e))}
 }
+
+/* ===================== MENU EXPORT: TAB INI / SEMUA TAB ===================== */
+async function exportAllXlsx(){
+  if(ROLE!=='master'){flash('Akses hanya lihat: export dinonaktifkan.');return}
+  if(typeof ExcelJS==='undefined'){flash('Library Excel belum termuat, coba lagi sebentar.');return}
+  const keys=keysFor(ACTIVE),keep=STT;let n=0;
+  try{
+    for(const k of keys){
+      const d=STATE.data[k];if(!d||!d.rep)continue;
+      const b=CFG.branches.find(x=>x.key===k),wb=new ExcelJS.Workbook();wb.creator='Internal Audit';
+      await exportBranch(k,{wb});
+      for(const t of ['kecil','kasir']){STT=t;await exportStXlsx({wb,keys:[k]})}
+      await exportSelisih([k],null,null,{wb});
+      await saveFile(await wb.xlsx.writeBuffer(),'Hasil Cash Opname Lengkap '+b.label+' '+fileStamp(d.ba.title)+'.xlsx');n++;
+    }
+    flash(n?'File Excel semua tab disiapkan.':'Data belum siap.');
+  }catch(e){flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export gagal: '+((e&&e.message)||e))}
+  finally{STT=keep}
+}
+async function exportAllPdf(){
+  if(ROLE!=='master')return;
+  if(!pdfOk()){flash('Library PDF belum termuat, coba lagi sebentar.');return}
+  const keys=keysFor(ACTIVE),keep=STT;
+  try{
+    const b=CFG.branches.find(x=>x.key===ACTIVE),lab=b?b.label:'Semua Cabang',doc=pdfNew();let first=true,stamp=pdfStamp();
+    keys.forEach(k=>{
+      const d=STATE.data[k];if(!d||!d.rep)return;
+      d.label=CFG.branches.find(x=>x.key===k).label;
+      pdfBA(doc,d,first);first=false;
+      ['kecil','kasir'].forEach(t=>{STT=t;pdfST(doc,d,k,false)});
+      if(keys.length===1)stamp=fileStamp(d.ba.title);
+    });
+    if(first){flash('Data belum siap.');return}
+    pdfSelisih(doc,collectSelisih(keys),'LAPORAN SELISIH CASH OPNAME','Data yang masih belum sesuai antara sheet Ket dan Berita Acara — '+lab,false);
+    await pdfSave(doc,'Hasil Cash Opname Lengkap '+lab+' '+stamp+'.pdf');
+    flash('File PDF semua tab disiapkan.');
+  }catch(e){flash((e&&e.code)==='declined'?'Penyimpanan dibatalkan.':'Export PDF gagal: '+((e&&e.message)||e))}
+  finally{STT=keep}
+}
+function xmClose(){document.querySelectorAll('.xmenu').forEach(m=>{m.hidden=true})}
+function xmOpen(btn,isX){
+  const m=btn.parentNode.querySelector('.xmenu'),was=!m.hidden;xmClose();if(was)return;
+  const nm={ba:'Berita Acara',st:'Serah Terima '+(STT==='kecil'?'Kas Kecil':'Kasir'),sel:'Laporan Selisih'}[SUB]||'';
+  m.innerHTML='<button type="button" data-m="one"><b>Tab ini</b><small>'+nm+'</small></button><button type="button" data-m="all"><b>Semua tab</b><small>Berita Acara, Serah Terima Kas Kecil &amp; Kasir, Selisih</small></button>';
+  m.querySelector('[data-m=one]').onclick=()=>{xmClose();isX?exportXlsx():exportPdf()};
+  m.querySelector('[data-m=all]').onclick=()=>{xmClose();isX?exportAllXlsx():exportAllPdf()};
+  m.hidden=false;
+}
+document.addEventListener('click',e=>{if(!e.target.closest('.xm'))xmClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')xmClose()});
 /* ===================== EVENT ===================== */
 $('#bReload').onclick=loadAll;
-$('#bXls').onclick=exportXlsx;
+$('#bXls').onclick=e=>{e.stopPropagation();xmOpen(e.currentTarget,true)};
 document.querySelectorAll('#seg .sg').forEach(b=>b.onclick=()=>{SUB=b.dataset.s;render()});
-$('#bPrint').onclick=exportPdf;
+$('#bPrint').onclick=e=>{e.stopPropagation();xmOpen(e.currentTarget,false)};
 window.addEventListener('hashchange',()=>{const h=location.hash.replace('#','');if(validKey(h)){ACTIVE=h;render()}});
 
 /* ===================== LOGIN ===================== */
