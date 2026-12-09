@@ -1143,12 +1143,17 @@ let STT='kecil';
 const ST_HEAD={'gatsu':'Hery Juntak','gagak-hitam':'Halim Lucas','flamboyan':'Benny Leonardi'};
 const ST_TITLE={kecil:'SERAH TERIMA KAS KECIL',kasir:'SERAH TERIMA KASIR'};
 let ST_NAMES={};try{ST_NAMES=JSON.parse(localStorage.getItem('co_st2')||'{}')||{}}catch(e){}
-const ST_SIG=[['a','Yang Menyerahkan'],['b','Yang Menerima'],['c','Internal Audit'],['d','Kepala Administrasi'],['e','Mengetahui']];
-function stFind(d,re){for(const g of (d&&d.ba&&d.ba.sig)||[])for(const p of g.people)if(re.test(p.role||''))return p;return null}
+function stFind(d,re){const o=[];for(const g of (d&&d.ba&&d.ba.sig)||[])for(const p of g.people)if(re.test(p.role||''))o.push(p);return o}
 function stSigners(k,t,d){
   const s=ST_NAMES[k+'|'+t]||{},ia=stFind(d,/audit/i),ad=stFind(d,/administrasi/i);
-  const def={a:['',''],b:['',''],c:[ia?ia.name:'Rudi','Internal Audit'],d:[ad?ad.name:'','Kepala Administrasi'],e:[ST_HEAD[k]||'','Kepala Cabang']};
-  return ST_SIG.map(([f,title])=>({f,title,name:s[f]!=null?s[f]:def[f][0],role:s[f+'r']!=null?s[f+'r']:def[f][1]}));
+  const v=(f,dn,dr)=>({f,name:s[f]!=null?s[f]:dn,role:s[f+'r']!=null?s[f+'r']:dr});
+  return [
+    {title:'Internal Audit',people:[v('c',ia[0]?ia[0].name:'Rudi','Internal Audit'),v('c2',ia[1]?ia[1].name:'','Internal Audit')]},
+    {title:'Kepala Administrasi',people:[v('d',ad[0]?ad[0].name:'','Kepala Administrasi')]},
+    {title:'Mengetahui',people:[v('e',ST_HEAD[k]||'','Kepala Cabang')]},
+    {title:'Yang Menyerahkan',people:[v('a','','')]},
+    {title:'Yang Menerima',people:[v('b','','')]}
+  ];
 }
 function stSet(k,t,f,v){const id=k+'|'+t,s=Object.assign({},ST_NAMES[id]||{});s[f]=v;ST_NAMES[id]=s;try{localStorage.setItem('co_st2',JSON.stringify(ST_NAMES))}catch(e){}}
 function stDoc(d,t){
@@ -1168,11 +1173,11 @@ function stHtml(k){
   const d=STATE.data[k],b=CFG.branches.find(x=>x.key===k);
   if(!d||!d.rep)return '<div class="paper">Data cabang ini tidak dapat dibaca.</div>';
   const doc=stDoc(d,STT),sg=stSigners(k,STT,d);
-  const inp=s=>'<div class="stf"><span>'+s.title+'</span><input type="text" data-k="'+k+'" data-f="'+s.f+'" value="'+esc(s.name)+'" placeholder="Nama" autocomplete="off"><input type="text" data-k="'+k+'" data-f="'+s.f+'r" value="'+esc(s.role)+'" placeholder="Jabatan" autocomplete="off"></div>';
+  const inp=(g,p,i)=>'<div class="stf"><span>'+g.title+(g.people.length>1?' '+(i+1):'')+'</span><input type="text" data-k="'+k+'" data-f="'+p.f+'" value="'+esc(p.name)+'" placeholder="Nama" autocomplete="off"><input type="text" data-k="'+k+'" data-f="'+p.f+'r" value="'+esc(p.role)+'" placeholder="Jabatan" autocomplete="off"></div>';
   const notes=doc.notes.map(x=>'<tr><td>'+esc(x.no)+'</td><td class="'+(x.warn?'warn':'')+'">'+esc(x.text)+'</td></tr>').join('');
-  const sig=sg.map(s=>'<td class="gh">'+s.title+' :</td>').join('');
-  const nm=sg.map(s=>'<td><div class="nm" data-sn="'+k+'|'+s.f+'">'+(s.name?esc(s.name):'&nbsp;')+'</div><div class="rl" data-sn="'+k+'|'+s.f+'r">'+esc(s.role)+'</div></td>').join('');
-  return '<div class="stform"><b>'+esc(b.label)+'</b>'+sg.map(inp).join('')+'</div>'+
+  const sig=sg.map(g=>'<td class="gh" colspan="'+g.people.length+'">'+g.title+' :</td>').join('');
+  const nm=sg.map(g=>g.people.map(p=>'<td><div class="nm" data-sn="'+k+'|'+p.f+'">'+(p.name?esc(p.name):'&nbsp;')+'</div><div class="rl" data-sn="'+k+'|'+p.f+'r">'+(p.name?esc(p.role):'')+'</div></td>').join('')).join('');
+  return '<div class="stform"><b>'+esc(b.label)+'</b>'+sg.map(g=>g.people.map((p,i)=>inp(g,p,i)).join('')).join('')+'</div>'+
    '<article class="paper"><h2>'+doc.head+'</h2><p class="sub">'+esc(doc.title)+'</p>'+baTable({sections:doc.secs},d.ba)+
    (notes?'<p class="per">'+esc(d.ba.per)+'</p><table class="notes"><thead><tr><th>No.</th><th>Note :</th></tr></thead><tbody>'+notes+'</tbody></table>':'')+
    '<p>'+esc(d.ba.medan)+'</p><table class="sign"><tr>'+sig+'</tr><tr>'+nm+'</tr></table>'+lampiran(d,STT)+'</article>';
@@ -1185,7 +1190,7 @@ function stBind(){
   document.querySelectorAll('.stsw [data-t]').forEach(b=>b.onclick=()=>{STT=b.dataset.t;render()});
   document.querySelectorAll('.stform input').forEach(i=>i.oninput=()=>{
     stSet(i.dataset.k,STT,i.dataset.f,i.value);
-    const el=document.querySelector('[data-sn="'+i.dataset.k+'|'+i.dataset.f+'"]');if(el)el.innerHTML=i.value?esc(i.value):(i.dataset.f.length===1?'&nbsp;':'');
+    const el=document.querySelector('[data-sn="'+i.dataset.k+'|'+i.dataset.f+'"]');if(el)el.innerHTML=i.value?esc(i.value):(/r$/.test(i.dataset.f)?'':'&nbsp;');
   });
 }
 async function exportStXlsx(){
@@ -1209,9 +1214,10 @@ async function exportStXlsx(){
       r++;ws.getCell(r,1).value=d.ba.per;ws.getCell(r,1).font={name:'Times New Roman'};r++;
       doc.notes.forEach(x=>{ws.getCell(r,1).value=x.no;ws.getCell(r,2).value=x.text;ws.getCell(r,1).font=ws.getCell(r,2).font={name:'Times New Roman'};r++});
       r++;ws.getCell(r,1).value=d.ba.medan;ws.getCell(r,1).font={name:'Times New Roman'};r+=2;
-      const SC=[2,3,4,5,6];
-      sg.forEach((s,i)=>{const c=ws.getCell(r,SC[i]);c.value=s.title+' :';c.font={name:'Times New Roman',size:9};c.alignment={horizontal:'center',wrapText:true}});
-      r+=4;sg.forEach((s,i)=>{const c=ws.getCell(r,SC[i]);c.value=s.name;c.font={bold:true,underline:true,name:'Times New Roman',size:9};c.alignment={horizontal:'center',wrapText:true};const c2=ws.getCell(r+1,SC[i]);c2.value=s.role;c2.font={name:'Times New Roman',size:8};c2.alignment={horizontal:'center',wrapText:true}});
+      let col=2;
+      sg.forEach(g=>{const c1=ws.getCell(r,col);c1.value=g.title+' :';c1.font={name:'Times New Roman',size:9};c1.alignment={horizontal:'center',wrapText:true};if(g.people.length>1)ws.mergeCells(r,col,r,col+g.people.length-1);
+        g.people.forEach((p,i)=>{if(!p.name&&i>0)return;const c=ws.getCell(r+4,col+i);c.value=p.name;c.font={bold:true,underline:true,name:'Times New Roman',size:9};c.alignment={horizontal:'center',wrapText:true};const c2=ws.getCell(r+5,col+i);c2.value=p.role;c2.font={name:'Times New Roman',size:8};c2.alignment={horizontal:'center',wrapText:true}});
+        col+=g.people.length});
       ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};
       ws=wb.addWorksheet('Rincian '+b.label);[4,30,22,22,18,18,18].forEach((w,i)=>ws.getColumn(i+1).width=w);
       ws.getCell('A1').value='Rincian Uang — Serah Terima '+(STT==='kecil'?'Kas Kecil':'Kasir')+' '+b.label;ws.getCell('A1').font={bold:true,size:14,name:'Times New Roman'};r=3;
@@ -1247,10 +1253,11 @@ function pdfST(doc,d,k,first){
     doc.autoTable({startY:y,margin:{left:M,right:M},tableWidth:TW,theme:'plain',styles:{font:'times',fontSize:8.5,cellPadding:{top:.5,bottom:.5,left:1,right:1},textColor:0},head:[['No.','Note :']],headStyles:{fontStyle:'normal'},body:dd.notes.map(x=>[x.no,x.text]),columnStyles:{0:{cellWidth:12,halign:'center'},1:{cellWidth:TW-12}}});
     y=doc.lastAutoTable.finalY+4}
   doc.setFontSize(9);doc.text(d.ba.medan||'',M,y);y+=6;
-  const uw=(TW-12)/5;
-  sg.forEach((s,i)=>{const cx=M+12+i*uw+uw/2;doc.text(s.title+' :',cx,y,{align:'center',maxWidth:uw-2});
-    doc.setFont('times','bold');doc.text(s.name||'',cx,y+22,{align:'center',maxWidth:uw-4});
-    doc.setFont('times','normal');doc.setFontSize(8);doc.text(s.role||'',cx,y+26,{align:'center',maxWidth:uw-4});doc.setFontSize(9)});
+  const units=sg.reduce((s,g)=>s+g.people.length,0),uw=(TW-12)/units;let ux=M+12;
+  sg.forEach(g=>{const k2=g.people.length;doc.text(g.title+' :',ux+k2*uw/2,y,{align:'center'});
+    g.people.forEach((p,i)=>{if(!p.name&&i>0)return;const cx=ux+i*uw+uw/2;doc.setFont('times','bold');doc.text(p.name||'',cx,y+22,{align:'center',maxWidth:uw-4});
+      doc.setFont('times','normal');doc.setFontSize(8);doc.text(p.role||'',cx,y+26,{align:'center',maxWidth:uw-4});doc.setFontSize(9)});
+    ux+=k2*uw});
   doc.addPage();y=M+4;doc.setFont('times','bold');doc.setFontSize(13);doc.text('Rincian Uang — '+dd.head+' '+(CFG.branches.find(x=>x.key===k)||{}).label,M,y);y+=4;doc.setFont('times','normal');
   const g3=(TW-8)/3,tb=(title,head,rows,x)=>{doc.autoTable(Object.assign({},PDF_GRID,{startY:y,margin:{left:x},tableWidth:g3,head:[[{content:title,colSpan:head.length}],head],body:rows,styles:Object.assign({},PDF_GRID.styles,{fontSize:8,cellPadding:.9}),columnStyles:{0:{halign:'left'},1:{halign:'right'},2:{halign:'right'}}}))};
   const den=arr=>arr.map(z=>['Rp '+nf0.format(z.den),z.lbr?nf0.format(z.lbr):'-',fmt(z.den*z.lbr)]);
