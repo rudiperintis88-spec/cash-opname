@@ -139,6 +139,25 @@ body:not(.locked) #login{display:none}
 .lg-btn{width:100%;height:46px;border:0;border-radius:13px;background:#2a4bd7;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
 .lg-btn:hover{background:#2340bd}
 .lg-err{color:#dc2626;text-align:center;margin:10px 0 0;font-size:14px;min-height:20px}
+#um{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);overflow:auto;padding:24px 12px}
+#um[hidden],#umDlg[hidden]{display:none}
+.um-box{max-width:1100px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;color:#111}
+.um-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:17px}
+.um-add{display:flex;flex-direction:column;gap:10px;margin:14px 0}
+.um-add input,#umNewP{padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;max-width:420px}
+.um-acc{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px}
+.um-ck{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+#umMsg{min-height:20px;font-size:14px;color:#0f6b2f;margin:4px 0}
+#umMsg.bad,.um-t td.bad{color:#b42318}
+.um-t{width:100%;border-collapse:collapse;font-size:14px}
+.um-t th{background:#f4f5f7;text-align:left;padding:10px 12px}
+.um-t td{padding:10px 12px;border-bottom:1px solid #e5e7eb;vertical-align:middle}
+.um-t td.ok{color:#0f6b2f;font-weight:700}
+.um-act{display:flex;gap:6px;flex-wrap:wrap}
+#umDlg{position:fixed;inset:0;z-index:9100;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:12px}
+.um-dbox{background:#fff;border-radius:12px;padding:18px;max-width:560px;width:100%;display:flex;flex-direction:column;gap:12px}
+.um-dbtn{display:flex;gap:8px;justify-content:flex-end}
+@media print{#um,#umDlg{display:none!important}}
 .who{color:var(--mut);font-size:14px;text-align:right}
 .who button{border:0;background:none;color:var(--blue);font:inherit;font-size:14px;cursor:pointer;padding:0;text-decoration:underline}
 body.viewer .xm,body.viewer #bSel{display:none}
@@ -176,10 +195,22 @@ body.viewer .xm,body.viewer #bSel{display:none}
 <section class="hero noprint" id="hero"></section>
 <div class="tools noprint">
   <div class="tabs sub" id="seg" role="tablist"><button type="button" class="tab sg" data-s="ba" role="tab">Berita Acara</button><button type="button" class="tab sg" data-s="st" role="tab">Serah Terima</button><button type="button" class="tab sg" data-s="sel" role="tab">Selisih<span class="cnt" id="selCnt"></span></button></div>
-  <div style="display:flex;gap:8px;margin-left:auto"><span class="xm"><button class="btn" id="bXls" type="button" aria-haspopup="true">Export Excel</button><div class="xmenu" hidden></div></span><span class="xm"><button class="btn pri" id="bPrint" type="button" aria-haspopup="true">Export PDF</button><div class="xmenu" hidden></div></span></div>
+  <div style="display:flex;gap:8px;margin-left:auto"><button class="btn" id="bUsers" type="button" hidden>Kelola User</button><span class="xm"><button class="btn" id="bXls" type="button" aria-haspopup="true">Export Excel</button><div class="xmenu" hidden></div></span><span class="xm"><button class="btn pri" id="bPrint" type="button" aria-haspopup="true">Export PDF</button><div class="xmenu" hidden></div></span></div>
 </div>
 <div class="alerts noprint" id="alerts"></div>
 <main><div class="wrap" id="view"></div></main>
+<div id="um" hidden><div class="um-box">
+<div class="um-h"><b>Kelola User</b><button class="btn" id="umX" type="button">Tutup</button></div>
+<div><button class="btn pri" id="umReload" type="button">Muat ulang</button></div>
+<div class="um-add"><b>Daftarkan user baru</b>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><input id="umU" type="text" placeholder="Username" autocomplete="off"><input id="umP" type="text" placeholder="Password (min. 6 karakter)" autocomplete="off"></div>
+<div id="umAddAcc"></div>
+<div><button class="btn pri" id="umAdd" type="button">Tambah</button></div></div>
+<p id="umMsg"></p>
+<h3 id="umCnt">User terdaftar</h3>
+<div style="overflow:auto"><table class="um-t"><thead><tr><th>No</th><th>Username</th><th>Status</th><th>Dibuat</th><th>Login terakhir</th><th>Akses</th><th>Aksi</th></tr></thead><tbody id="umBody"></tbody></table></div>
+</div><div id="umDlg" hidden></div></div>
+
 </div>
 
 <style>
@@ -1412,6 +1443,95 @@ function sha256(s){
   }
   return h.map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
 }
+/* ===================== KELOLA USER (akun per user + akses) ===================== */
+const URL_USER='https://script.google.com/macros/s/AKfycbzKAX4bfStSyoisbO333baesxbyOvwgU96ZaYDYtMmgsVpwToGM1SWp9_Q-g24oPvM3Dw/exec';   /* isi dengan URL /exec skrip Kelola User; kosong = tetap memakai sandi lama */
+const ALL_BRANCHES=CFG.branches.slice();
+const UM_TABS=[['ba','Berita Acara'],['st','Serah Terima'],['sel','Selisih']];
+let ACCESS=null,IS_ADMIN=false,ADMIN_H='';
+const normU=s=>String(s||'').trim().replace(/\s+/g,' ').toLowerCase();
+const passH=(u,p)=>sha256('pp|'+normU(u)+'|'+p);
+function userCall(params){
+  return new Promise((res,rej)=>{
+    const cb='_uc'+Date.now()+Math.floor(Math.random()*1e6),s=document.createElement('script');let done=false;
+    const clean=()=>{clearTimeout(t);try{delete window[cb]}catch(e){window[cb]=undefined}s.remove()};
+    const t=setTimeout(()=>{if(!done){done=true;clean();rej(new Error('Server tidak merespons'))}},20000);
+    window[cb]=r=>{if(done)return;done=true;clean();res(r)};
+    s.onerror=()=>{if(!done){done=true;clean();rej(new Error('Tidak bisa menghubungi server'))}};
+    s.src=URL_USER+'?'+Object.keys(params).map(k=>k+'='+encodeURIComponent(params[k])).join('&')+'&callback='+cb;
+    document.head.appendChild(s);
+  });
+}
+function aksesStr(bs,ts,x){
+  if(bs.length===ALL_BRANCHES.length&&ts.length===UM_TABS.length&&x)return '';
+  return bs.join(',')+'|'+ts.join(',')+'|'+(x?'1':'0');
+}
+function aksesParse(s){
+  s=String(s||'');
+  if(!s)return {b:ALL_BRANCHES.map(b=>b.key),t:UM_TABS.map(t=>t[0]),x:true};
+  const m=s.split('|');
+  return {b:m[0]?m[0].split(','):[],t:m[1]?m[1].split(','):[],x:m[2]==='1'};
+}
+function aksesLabel(s){
+  if(!String(s||''))return 'Semua';
+  const a=aksesParse(s);
+  return a.b.map(k=>{const b=ALL_BRANCHES.find(x=>x.key===k);return b?b.label:k}).join(', ')+' · '+a.t.map(k=>{const t=UM_TABS.find(x=>x[0]===k);return t?t[1]:k}).join(', ')+' · '+(a.x?'Boleh export':'Hanya lihat');
+}
+function accHtml(id,a){
+  const cb=(g,v,l,on)=>'<label class="um-ck"><input type="checkbox" data-g="'+g+'" value="'+esc(v)+'"'+(on?' checked':'')+'> '+esc(l)+'</label>';
+  return '<div class="um-acc" id="'+id+'"><b>Cabang:</b>'+ALL_BRANCHES.map(b=>cb('b',b.key,b.label,a.b.includes(b.key))).join('')+'<b>Tab:</b>'+UM_TABS.map(t=>cb('t',t[0],t[1],a.t.includes(t[0]))).join('')+'<b>Export:</b>'+cb('x','1','Boleh export Excel/PDF',a.x)+'</div>';
+}
+function accRead(id){
+  const el=document.getElementById(id),g=n=>[...el.querySelectorAll('input[data-g="'+n+'"]:checked')].map(i=>i.value);
+  return {b:g('b'),t:g('t'),x:g('x').length>0};
+}
+function umMsg(t,bad){const m=$('#umMsg');m.textContent=t||'';m.className=bad?'bad':''}
+function umAdmin(params){return userCall(Object.assign({a:ADMIN_H},params))}
+async function umLoad(){
+  umMsg('Memuat…');
+  try{
+    const r=await umAdmin({action:'list'});
+    if(!r.ok){umMsg(r.msg||'Gagal memuat.',true);return}
+    umMsg('');
+    $('#umCnt').textContent='User terdaftar ('+r.users.length+')';
+    $('#umBody').innerHTML=r.users.map((u,i)=>'<tr><td>'+(i+1)+'</td><td>'+esc(u.user)+'</td><td class="'+(u.status==='Aktif'?'ok':'bad')+'">'+esc(u.status)+'</td><td>'+esc(u.dibuat)+'</td><td>'+esc(u.terakhir||'-')+'</td><td>'+esc(aksesLabel(u.akses))+'</td><td class="um-act"><button class="btn" data-a="akses" data-u="'+esc(u.user)+'" data-k="'+esc(u.akses)+'">Atur akses</button><button class="btn" data-a="status" data-u="'+esc(u.user)+'" data-s="'+(u.status==='Aktif'?'Nonaktif':'Aktif')+'">'+(u.status==='Aktif'?'Nonaktifkan':'Aktifkan')+'</button><button class="btn" data-a="reset" data-u="'+esc(u.user)+'">Reset password</button><button class="btn" data-a="del" data-u="'+esc(u.user)+'">Hapus</button></td></tr>').join('')||'<tr><td colspan="7">Belum ada user.</td></tr>';
+  }catch(e){umMsg(e.message,true)}
+}
+function umAsk(html,onOk){
+  const d=$('#umDlg');d.innerHTML='<div class="um-dbox">'+html+'<div class="um-dbtn"><button class="btn" id="umNo">Batal</button><button class="btn pri" id="umOk">OK</button></div></div>';
+  d.hidden=false;$('#umNo').onclick=()=>{d.hidden=true};
+  $('#umOk').onclick=async()=>{const r=await onOk();if(r!==false)d.hidden=true};
+}
+function umOpen(){
+  $('#umAddAcc').innerHTML=accHtml('umAccAdd',{b:ALL_BRANCHES.map(b=>b.key),t:UM_TABS.map(t=>t[0]),x:false});
+  $('#um').hidden=false;umLoad();
+}
+function umInit(){
+  $('#bUsers').onclick=umOpen;
+  $('#umX').onclick=()=>{$('#um').hidden=true};
+  $('#umReload').onclick=umLoad;
+  $('#umAdd').onclick=async()=>{
+    const n=$('#umU').value.trim().replace(/\s+/g,' '),p=$('#umP').value,a=accRead('umAccAdd');
+    if(n.length<3||n.length>40||/[<>=+@"]/.test(n)){umMsg('Username 3–40 karakter tanpa simbol < > = + @ ".',true);return}
+    if(p.length<6){umMsg('Password minimal 6 karakter.',true);return}
+    if(!a.b.length||!a.t.length){umMsg('Pilih minimal satu cabang dan satu tab.',true);return}
+    umMsg('Menyimpan…');
+    try{
+      const r=await umAdmin({action:'add',u:normU(n),n:n,p:passH(n,p),k:aksesStr(a.b,a.t,a.x)});
+      if(!r.ok){umMsg(r.msg||'Gagal menambah user.',true);return}
+      $('#umU').value='';$('#umP').value='';umMsg('User ditambahkan.');umLoad();
+    }catch(e){umMsg(e.message,true)}
+  };
+  $('#umBody').onclick=e=>{
+    const b=e.target.closest('button[data-a]');if(!b)return;
+    const u=b.dataset.u,act=b.dataset.a;
+    const run=async prm=>{try{const r=await umAdmin(Object.assign({u:normU(u)},prm));if(!r.ok){umMsg(r.msg||'Gagal.',true);return false}umMsg('');umLoad()}catch(er){umMsg(er.message,true);return false}};
+    if(act==='status')run({action:'status',s:b.dataset.s});
+    else if(act==='akses')umAsk('<p><b>Atur akses</b> — '+esc(u)+'</p>'+accHtml('umAccEd',aksesParse(b.dataset.k)),()=>{const a=accRead('umAccEd');if(!a.b.length||!a.t.length){umMsg('Pilih minimal satu cabang dan satu tab.',true);return false}return run({action:'akses',k:aksesStr(a.b,a.t,a.x)})});
+    else if(act==='reset')umAsk('<p><b>Reset password</b> — '+esc(u)+'</p><input id="umNewP" type="text" placeholder="Password baru (min. 6 karakter)">',()=>{const p=$('#umNewP').value;if(p.length<6){umMsg('Password minimal 6 karakter.',true);return false}return run({action:'reset',p:passH(u,p)})});
+    else if(act==='del')umAsk('<p>Hapus user <b>'+esc(u)+'</b>? Tindakan ini tidak bisa dibatalkan.</p>',()=>run({action:'del'}));
+  };
+}
+umInit();
 function startApp(){
   if(STARTED)return;STARTED=true;
   initMcp().then(loadAll);
@@ -1419,6 +1539,12 @@ function startApp(){
 }
 function enter(role,name){
   ROLE=role;USER=name;
+  if(ACCESS){
+    CFG.branches=ALL_BRANCHES.filter(b=>ACCESS.b.includes(b.key));
+    document.querySelectorAll('#seg .sg').forEach(b=>{if(!ACCESS.t.includes(b.dataset.s))b.style.display='none'});
+    if(!ACCESS.t.includes(SUB))SUB=ACCESS.t[0]||'ba';
+  }
+  {const bu=$('#bUsers');if(bu)bu.hidden=!IS_ADMIN}
   document.body.classList.remove('locked');document.body.classList.toggle('viewer',role==='viewer');
   startApp();
 }
@@ -1456,13 +1582,25 @@ function sendLoginNotif(nama,cabang,akses,pwTyped,loc){
 $('#lgEye').onclick=()=>{const p=$('#lgPass');p.type=p.type==='password'?'text':'password'};
 $('#lgForm').onsubmit=async e=>{
   e.preventDefault();
-  const name=$('#lgUser').value.trim(),pwTyped=$('#lgPass').value;
+  let name=$('#lgUser').value.trim();const pwTyped=$('#lgPass').value;
   const btn=$('#lgForm').querySelector('.lg-btn');
   if(!name){$('#lgErr').textContent='Nama wajib diisi.';$('#lgUser').focus();return}
-  if(!validName(name)){$('#lgErr').textContent='Masukkan nama lengkap yang benar (minimal 2 kata).';$('#lgUser').focus();return}
-  const h=sha256('cashopname:'+pwTyped);
-  const role=h===AUTH.master?'master':h===AUTH.viewer?'viewer':null;
-  if(!role){$('#lgErr').textContent='Kata sandi salah.';$('#lgPass').select();return}
+  let role=null;
+  if(URL_USER){
+    btn.disabled=true;$('#lgErr').textContent='Memeriksa akun...';
+    let r=null;
+    try{r=await userCall({action:'login',u:normU(name),p:passH(name,pwTyped)})}catch(er){$('#lgErr').textContent='Tidak bisa menghubungi server. Coba lagi.';btn.disabled=false;return}
+    if(!r||!r.ok){$('#lgErr').textContent=(r&&r.msg)||'Username atau password salah';$('#lgPass').select();btn.disabled=false;return}
+    IS_ADMIN=r.role==='admin';ADMIN_H=IS_ADMIN?passH(name,pwTyped):'';
+    ACCESS=IS_ADMIN?null:aksesParse(r.akses);
+    if(ACCESS&&(!ACCESS.b.some(k=>ALL_BRANCHES.some(b=>b.key===k))||!ACCESS.t.length)){$('#lgErr').textContent='Akun ini belum punya akses. Hubungi admin.';ACCESS=null;btn.disabled=false;return}
+    role=(IS_ADMIN||ACCESS.x)?'master':'viewer';name=r.nama||name;
+  }else{
+    if(!validName(name)){$('#lgErr').textContent='Masukkan nama lengkap yang benar (minimal 2 kata).';$('#lgUser').focus();return}
+    const h=sha256('cashopname:'+pwTyped);
+    role=h===AUTH.master?'master':h===AUTH.viewer?'viewer':null;
+    if(!role){$('#lgErr').textContent='Kata sandi salah.';$('#lgPass').select();return}
+  }
   btn.disabled=true;$('#lgErr').textContent='Memeriksa perangkat...';
   const chk=await _cekPerangkat(name,CABANG_NAME,APPS_SCRIPT_URL);
   if(chk.status!=='approved'){
@@ -1481,7 +1619,7 @@ $('#lgForm').onsubmit=async e=>{
       btn.disabled=false;return;
     }
   }
-  sendLoginNotif(name,CABANG_NAME,role==='master'?'Bisa Edit (master)':'Hanya Lihat (viewer)',pwTyped,loc);
+  sendLoginNotif(name,CABANG_NAME,(IS_ADMIN?'Admin':role==='master'?'Bisa Edit (master)':'Hanya Lihat (viewer)'),pwTyped,loc);
   btn.disabled=false;$('#lgErr').textContent='';
   enter(role,name||'Pengguna');
 };
