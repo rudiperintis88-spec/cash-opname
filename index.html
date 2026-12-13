@@ -139,9 +139,9 @@ body:not(.locked) #login{display:none}
 .lg-btn{width:100%;height:46px;border:0;border-radius:13px;background:#2a4bd7;color:#fff;font:inherit;font-size:16px;font-weight:700;cursor:pointer}
 .lg-btn:hover{background:#2340bd}
 .lg-err{color:#dc2626;text-align:center;margin:10px 0 0;font-size:14px;min-height:20px}
-#um{position:fixed;inset:0;z-index:9000;background:rgba(15,23,42,.45);overflow:auto;padding:24px 12px}
+#um{margin:0;padding:0}
 #um[hidden],#umDlg[hidden]{display:none}
-.um-box{max-width:1100px;margin:0 auto;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;color:#111}
+.um-box{max-width:1100px;margin:0;background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:18px 20px;color:#111}
 .um-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-size:17px}
 .um-add{display:flex;flex-direction:column;gap:10px;margin:14px 0}
 .um-add input,#umNewP{padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;max-width:420px}
@@ -194,13 +194,13 @@ body.viewer .xm,body.viewer #bSel{display:none}
 </header>
 <section class="hero noprint" id="hero"></section>
 <div class="tools noprint">
-  <div class="tabs sub" id="seg" role="tablist"><button type="button" class="tab sg" data-s="ba" role="tab">Berita Acara</button><button type="button" class="tab sg" data-s="st" role="tab">Serah Terima</button><button type="button" class="tab sg" data-s="sel" role="tab">Selisih<span class="cnt" id="selCnt"></span></button></div>
-  <div style="display:flex;gap:8px;margin-left:auto"><button class="btn" id="bUsers" type="button" hidden>Kelola User</button><span class="xm"><button class="btn" id="bXls" type="button" aria-haspopup="true">Export Excel</button><div class="xmenu" hidden></div></span><span class="xm"><button class="btn pri" id="bPrint" type="button" aria-haspopup="true">Export PDF</button><div class="xmenu" hidden></div></span></div>
+  <div class="tabs sub" id="seg" role="tablist"><button type="button" class="tab sg" data-s="ba" role="tab">Berita Acara</button><button type="button" class="tab sg" data-s="st" role="tab">Serah Terima</button><button type="button" class="tab sg" data-s="sel" role="tab">Selisih<span class="cnt" id="selCnt"></span></button><button type="button" class="tab sg" data-s="usr" id="tabUsr" role="tab" style="display:none">Kelola User</button></div>
+  <div style="display:flex;gap:8px;margin-left:auto"><span class="xm"><button class="btn" id="bXls" type="button" aria-haspopup="true">Export Excel</button><div class="xmenu" hidden></div></span><span class="xm"><button class="btn pri" id="bPrint" type="button" aria-haspopup="true">Export PDF</button><div class="xmenu" hidden></div></span></div>
 </div>
 <div class="alerts noprint" id="alerts"></div>
 <main><div class="wrap" id="view"></div></main>
 <div id="um" hidden><div class="um-box">
-<div class="um-h"><b>Kelola User</b><button class="btn" id="umX" type="button">Tutup</button></div>
+<div class="um-h"><b>Kelola User</b></div>
 <div><button class="btn pri" id="umReload" type="button">Muat ulang</button></div>
 <div class="um-add"><b>Daftarkan user baru</b>
 <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="umU" type="text" placeholder="Username" autocomplete="off"><input id="umP" type="text" placeholder="Password (min. 6 karakter)" autocomplete="off"></div>
@@ -753,8 +753,9 @@ function render(){
   const keys=keysFor(ACTIVE);
   document.querySelectorAll('#seg .sg').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.s===SUB)));
   {const c=selisihCount(collectSelisih(keys)),n=c.cek+c.perhatian+c.transfer,e=$('#selCnt');e.textContent=STATE.loadedAt?n:'';e.className='cnt'+(c.cek?' bad':'')}
-  $('#view').innerHTML=SUB==='sel'?selisihHtml(keys):SUB==='st'?stView(keys):keys.map(k=>baHtml(STATE.data[k])).join('');
+  $('#view').innerHTML=SUB==='usr'?'':SUB==='sel'?selisihHtml(keys):SUB==='st'?stView(keys):keys.map(k=>baHtml(STATE.data[k])).join('');
   if(SUB==='st')stBind();
+  {const u=SUB==='usr';$('#um').hidden=!u;['#bXls','#bPrint'].forEach(q=>{const x=$(q).closest('.xm');if(x)x.style.display=u?'none':''})}
 }
 /* ===================== LAPORAN SELISIH ===================== */
 const ST_LABEL={jelas:'Sudah dijelaskan',cek:'Perlu dicek',transfer:'Transfer belum diinput',perhatian:'Perhatian',bulat:'Pembulatan'};
@@ -1422,7 +1423,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')xmClose()});
 /* ===================== EVENT ===================== */
 $('#bReload').onclick=loadAll;
 $('#bXls').onclick=e=>{e.stopPropagation();xmOpen(e.currentTarget,true)};
-document.querySelectorAll('#seg .sg').forEach(b=>b.onclick=()=>{SUB=b.dataset.s;render()});
+document.querySelectorAll('#seg .sg').forEach(b=>b.onclick=()=>{SUB=b.dataset.s;render();if(SUB==='usr')umOpen()});
 $('#bPrint').onclick=e=>{e.stopPropagation();xmOpen(e.currentTarget,false)};
 
 /* ===================== LOGIN ===================== */
@@ -1503,11 +1504,9 @@ function umAsk(html,onOk){
 }
 function umOpen(){
   $('#umAddAcc').innerHTML=accHtml('umAccAdd',{b:ALL_BRANCHES.map(b=>b.key),t:UM_TABS.map(t=>t[0]),x:false});
-  $('#um').hidden=false;umLoad();
+  umLoad();
 }
 function umInit(){
-  $('#bUsers').onclick=umOpen;
-  $('#umX').onclick=()=>{$('#um').hidden=true};
   $('#umReload').onclick=umLoad;
   $('#umAdd').onclick=async()=>{
     const n=$('#umU').value.trim().replace(/\s+/g,' '),p=$('#umP').value,a=accRead('umAccAdd');
@@ -1541,10 +1540,10 @@ function enter(role,name){
   ROLE=role;USER=name;
   if(ACCESS){
     CFG.branches=ALL_BRANCHES.filter(b=>ACCESS.b.includes(b.key));
-    document.querySelectorAll('#seg .sg').forEach(b=>{if(!ACCESS.t.includes(b.dataset.s))b.style.display='none'});
+    document.querySelectorAll('#seg .sg').forEach(b=>{if(b.dataset.s!=='usr'&&!ACCESS.t.includes(b.dataset.s))b.style.display='none'});
     if(!ACCESS.t.includes(SUB))SUB=ACCESS.t[0]||'ba';
   }
-  {const bu=$('#bUsers');if(bu)bu.hidden=!IS_ADMIN}
+  {const bu=$('#tabUsr');if(bu)bu.style.display=IS_ADMIN?'':'none'}
   document.body.classList.remove('locked');document.body.classList.toggle('viewer',role==='viewer');
   startApp();
 }
